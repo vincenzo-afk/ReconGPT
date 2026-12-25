@@ -4,6 +4,17 @@ export const AXIOS_TIMEOUT_MS = 30_000;
 export const UNAUTHED_ERR_MSG = 'Please login (10001)';
 export const NOT_ADMIN_ERR_MSG = 'You do not have required permission (10002)';
 
+/** Reasons the server sends back as /?signin=… and the browser explains. */
+export const SIGN_IN_PROBLEMS = {
+  "not-configured": "Sign-in is not set up on this server yet. The server log lists the missing settings.",
+  "not-allowed": "That GitHub account is not on this server's allowed list.",
+  cancelled: "Sign-in was cancelled.",
+  expired: "That sign-in attempt expired or started in another browser. Try again.",
+  database: "GitHub confirmed your account, but the server could not reach its database.",
+  failed: "GitHub sign-in did not complete. Try again in a moment.",
+} as const;
+export type SignInProblem = keyof typeof SIGN_IN_PROBLEMS;
+
 // One-time nonce cookie that binds an OAuth login to the browser that started
 // it. The `__Host-` prefix forces the cookie host-only (Secure, Path=/, no
 // Domain), so a sibling *.manus.space site cannot plant a matching value in a

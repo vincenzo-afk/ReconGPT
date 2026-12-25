@@ -7,6 +7,7 @@ import { SignJWT, jwtVerify } from "jose";
 import type { User } from "../../drizzle/schema";
 import * as db from "../db";
 import { ENV } from "./env";
+import { GITHUB_PREFIX, githubEnabled, isAllowedGithubUser } from "./github";
 import type {
   ExchangeTokenRequest,
   ExchangeTokenResponse,
@@ -155,6 +156,7 @@ class SDKServer {
 
   private getSessionSecret() {
     const secret = ENV.cookieSecret;
+    if (!secret) throw new Error("JWT_SECRET is not configured");
     return new TextEncoder().encode(secret);
   }
 
@@ -170,7 +172,7 @@ class SDKServer {
     return this.signSession(
       {
         openId,
-        appId: ENV.appId,
+        appId: ENV.appId || "recongpt",
         name: options.name || "",
       },
       options
@@ -276,6 +278,12 @@ class SDKServer {
       throw ForbiddenError("Invalid session cookie");
     }
 
+    // Checked on every request, so removing someone from the list ends their session.
+    const github = session.openId.startsWith(GITHUB_PREFIX);
+    if (github ? !githubEnabled() || !isAllowedGithubUser(session.name, session.openId.slice(GITHUB_PREFIX.length)) : githubEnabled()) {
+      throw ForbiddenError("This account is not allowed");
+    }
+
     if (session.openId.startsWith(CRON_OPEN_ID_PREFIX)) {
       const userInfo = await this.getUserInfoWithJwt(sessionToken ?? "");
       const taskUid = userInfo.taskUid ?? null;
@@ -290,7 +298,7 @@ class SDKServer {
     let user = await db.getUserByOpenId(sessionUserId);
 
     // If user not in DB, sync from OAuth server automatically
-    if (!user) {
+    if (!user && !github) {
       try {
         const userInfo = await this.getUserInfoWithJwt(sessionToken ?? "");
         await db.upsertUser({
