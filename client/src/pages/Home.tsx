@@ -15,6 +15,7 @@ import { modulesForPreset } from "@shared/recon/presets";
 import type { SharedResult } from "@shared/recon/types";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { ReconGraph, type GraphNode } from "@/components/ReconGraph";
+import { SIGN_IN_PROBLEMS, type SignInProblem } from "@shared/const";
 import { startLogin } from "@/const";
 import { trpc } from "@/lib/trpc";
 import { AnalystView } from "@/recon/AnalystView";
@@ -69,6 +70,13 @@ export default function Home() {
   const depth = form.depth || settings.data?.dorkIntensity || "balanced";
   const enabledModules = settings.data?.enabledModules || (modules.data || []).map(module => module.id);
 
+  useEffect(() => {
+    const url = new URL(window.location.href), problem = url.searchParams.get("signin");
+    if (!problem) return;
+    url.searchParams.delete("signin"); window.history.replaceState(null, "", url);
+    // The toaster mounts with this page, so wait for it.
+    window.setTimeout(() => toast.error(Object.hasOwn(SIGN_IN_PROBLEMS, problem) ? SIGN_IN_PROBLEMS[problem as SignInProblem] : SIGN_IN_PROBLEMS.failed, { duration: 12_000 }));
+  }, []);
   useEffect(() => { document.title = result?.target?.normalized && RUN_VIEWS.includes(route.view) ? `${result.target.normalized} · ReconGPT` : "ReconGPT"; }, [result?.target?.normalized, route.view]);
   const prepare = useCallback((target: string, context = "") => { setForm(previous => ({ ...previous, target, context })); go({ view: "investigate", runId: routeRef.current.runId }); window.requestAnimationFrame(() => targetInput.current?.focus()); }, [go]);
   const pivot = (target: string) => prepare(target, result?.target?.normalized ? `Pivot from ${result.target.normalized}` : "");

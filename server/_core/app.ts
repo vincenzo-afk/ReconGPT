@@ -1,5 +1,6 @@
 import express from "express";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
+import { githubEnabled, registerGithubRoutes } from "./github";
 import { registerOAuthRoutes } from "./oauth";
 import { registerStorageProxy } from "./storageProxy";
 import { appRouter } from "../routers";
@@ -18,7 +19,9 @@ export function createApiApp() {
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
   registerStorageProxy(app);
-  registerOAuthRoutes(app);
+  registerGithubRoutes(app);
+  // Manus accepts any account, which would bypass the GitHub allowed list.
+  if (!githubEnabled()) registerOAuthRoutes(app);
   registerReconStream(app);
   app.use(
     "/api/trpc",

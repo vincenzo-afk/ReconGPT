@@ -122,9 +122,10 @@ For a self-hosted setup, inject the server configuration through the host enviro
 ```dotenv
 # Account-backed operation
 DATABASE_URL=mysql://USER:PASSWORD@HOST:3306/recongpt
-VITE_APP_ID=YOUR_OAUTH_APPLICATION_ID
 JWT_SECRET=LONG_RANDOM_SERVER_SIDE_SECRET
-OAUTH_SERVER_URL=YOUR_OAUTH_SERVER_URL
+GITHUB_CLIENT_ID=YOUR_GITHUB_OAUTH_CLIENT_ID
+GITHUB_CLIENT_SECRET=YOUR_GITHUB_OAUTH_CLIENT_SECRET
+GITHUB_ALLOWED_USERS=YOUR_GITHUB_USERNAME
 
 # Platform or analysis integration when applicable
 OWNER_OPEN_ID=OPTIONAL_OWNER_OPEN_ID
@@ -145,19 +146,30 @@ IPINFO_API_KEY=OPTIONAL_IPINFO_TOKEN
 
 Set `ACTIVE_CHECKS_ENABLED=true` only on a deployment whose users you trust to test targets they are authorized to test. Leave it unset on a public instance.
 
-`IPINFO_TOKEN` is accepted as a backward-compatible alternative to `IPINFO_API_KEY`. Only the server reads provider and analysis credentials.
+`IPINFO_TOKEN` is accepted as a backward-compatible alternative to `IPINFO_API_KEY`, and the names `groqKey`, `shodanKey`, `vtKey`, `abuseKey`, `urlscanKey` and `ipinfoToken` work too. Only the server reads provider and analysis credentials.
 
 ```bash
 pnpm db:push
 pnpm dev
 ```
 
+### GitHub sign-in
+
+1. In GitHub, open **Settings → Developer settings → OAuth Apps → New OAuth App**. Set the callback URL to `https://YOUR_HOST/api/auth/github/callback`.
+2. Set the two GitHub credentials, `GITHUB_ALLOWED_USERS`, `JWT_SECRET` and `DATABASE_URL` on the server. On Vercel, redeploy afterwards.
+3. Create the tables once with `pnpm exec drizzle-kit migrate` and the same `DATABASE_URL`.
+
+Hosted databases such as TiDB Cloud require TLS: end the URL with `?ssl={"rejectUnauthorized":true}`. No GitHub scope is requested and the access token is not stored. Sessions last 30 days, and removing someone from the list ends theirs. To make yourself administrator, set `OWNER_OPEN_ID` to `github:` followed by your numeric GitHub ID. Preview deployments use the same registered callback, so sign in on the main address.
+
 ### Configuration ledger
 
 | Variable                                                                                         |                  Required | Purpose                                                           |
 | ------------------------------------------------------------------------------------------------ | ------------------------: | ----------------------------------------------------------------- |
 | `DATABASE_URL`                                                                                   |       Yes for persistence | MySQL/TiDB connection used by Drizzle and migration commands.     |
-| `VITE_APP_ID`, `JWT_SECRET`, `OAUTH_SERVER_URL`                                                  | Yes for authenticated use | OAuth identity, signed-session secret, and OAuth server address.  |
+| `JWT_SECRET` | Yes for authenticated use | Signs sessions. Use at least 32 random characters. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Yes for GitHub sign-in | Credentials of your GitHub OAuth app. |
+| `GITHUB_ALLOWED_USERS` | Yes for GitHub sign-in | Comma-separated usernames or numeric account IDs. Nobody can sign in while it is empty. |
+| `VITE_OAUTH_PORTAL_URL`, `VITE_APP_ID`, `OAUTH_SERVER_URL` | Only for Manus sign-in | Leave unset when using GitHub. Manus sign-in is off while the GitHub credentials are set. |
 | `OWNER_OPEN_ID`                                                                                  |                        No | Gives the configured owner the application admin role at sign-in. |
 | `BUILT_IN_FORGE_API_URL`, `BUILT_IN_FORGE_API_KEY`                                               |        Platform-dependent | Server-side platform-service connection.                          |
 | `EXTERNAL_LLM_API_KEY`                                                                           |                        No | Server-side alternative analysis credential.                      |

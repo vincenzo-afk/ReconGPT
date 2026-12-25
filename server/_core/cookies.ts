@@ -39,10 +39,12 @@ export function getSessionCookieOptions(
   //       ? hostname
   //       : undefined;
 
+  const secure = isSecureRequest(req);
   return {
     httpOnly: true,
     path: "/",
-    sameSite: "none",
-    secure: isSecureRequest(req),
+    // Browsers discard SameSite=None without Secure, which kept local sessions from ending.
+    sameSite: secure ? "none" : "lax",
+    secure,
   };
 }
