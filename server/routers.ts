@@ -5,6 +5,7 @@ import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_
 import { z } from "zod";
 import * as db from "./db";
 import { MODULES } from "./recon/modules";
+import { parseEnabledModules, serializeEnabledModules } from "./recon/modulePreferences";
 import { completeAnalysis, providerStatus } from "./recon/service";
 import { extractProvidedImageMetadata } from "./recon/mediaMetadata";
 import { defaultCommunityControls, normalizeCommunityScopes, parseCommunityControls, recordCommunityAudit } from "./recon/identitySafety";
@@ -13,7 +14,7 @@ async function saveCommunityControls(userId: number, config: ReturnType<typeof p
   const current = await db.getAnalystSettings(userId);
   await db.saveAnalystSettings({
     userId,
-    enabledModulesJson: current?.enabledModulesJson || JSON.stringify(MODULES.map(module => module.id)),
+    enabledModulesJson: current?.enabledModulesJson || serializeEnabledModules(MODULES.map(module => module.id)),
     dorkIntensity: current?.dorkIntensity || "balanced",
     preferredModel: current?.preferredModel || "built-in",
     communityControlsJson: JSON.stringify(config),
@@ -56,10 +57,10 @@ export const appRouter = router({
     get: protectedProcedure.query(async ({ ctx }) => {
       const settings = await db.getAnalystSettings(ctx.user.id);
       const isCommunityAdmin = ctx.user.role === "admin";
-      return { enabledModules: settings?.enabledModulesJson ? JSON.parse(settings.enabledModulesJson) : MODULES.map(module => module.id), dorkIntensity: settings?.dorkIntensity || "balanced", preferredModel: settings?.preferredModel || "built-in", providerStatus: providerStatus(), canManageCommunity: isCommunityAdmin, communityControls: isCommunityAdmin ? parseCommunityControls(settings?.communityControlsJson) : defaultCommunityControls() };
+      return { enabledModules: parseEnabledModules(settings?.enabledModulesJson), dorkIntensity: settings?.dorkIntensity || "balanced", preferredModel: settings?.preferredModel || "built-in", providerStatus: providerStatus(), canManageCommunity: isCommunityAdmin, communityControls: isCommunityAdmin ? parseCommunityControls(settings?.communityControlsJson) : defaultCommunityControls() };
     }),
     save: protectedProcedure.input(z.object({ enabledModules: z.array(z.string()).max(64), dorkIntensity: z.enum(["focused", "balanced", "deep"]), preferredModel: z.string().max(128).optional() })).mutation(async ({ ctx, input }) => {
-      await db.saveAnalystSettings({ userId: ctx.user.id, enabledModulesJson: JSON.stringify(input.enabledModules), dorkIntensity: input.dorkIntensity, preferredModel: input.preferredModel || "built-in" });
+      await db.saveAnalystSettings({ userId: ctx.user.id, enabledModulesJson: serializeEnabledModules(input.enabledModules), dorkIntensity: input.dorkIntensity, preferredModel: input.preferredModel || "built-in" });
       return { success: true } as const;
     }),
     saveCommunity: adminProcedure.input(z.object({ connectorEnabled: z.boolean(), paused: z.boolean(), retentionDays: z.number().int().min(1).max(30), scopes: z.array(z.object({ provider: z.enum(["discord", "telegram"]), scopeId: z.string().trim().min(1).max(128), label: z.string().trim().min(1).max(128) })).max(10) })).mutation(async ({ ctx, input }) => {

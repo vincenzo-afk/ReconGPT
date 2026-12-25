@@ -389,3 +389,27 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .casefile-shell *, .casefile-shell *::before, .casefile-shell *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Priority patterns */
+.casefile-shell .priority-panel { margin-bottom: 16px; padding: 24px 26px; }
+.casefile-shell .surface-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0 0 18px; border: 1px solid var(--case-line); }
+.casefile-shell .surface-strip div { padding: 11px 13px; border-left: 1px solid var(--case-line); }
+.casefile-shell .surface-strip div:first-child { border-left: 0; }
+.casefile-shell .surface-strip dt { color: var(--case-fog); font-size: 11px; }
+.casefile-shell .surface-strip dd { margin: 3px 0 0; color: var(--case-paper); font: 600 19px/1.2 var(--case-mono); font-variant-numeric: tabular-nums; }
+.casefile-shell .surface-strip .surface-alert dd { color: var(--case-red); }
+.casefile-shell .priority-list { margin: 0; padding: 0; list-style: none; }
+.casefile-shell .priority-list > li { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 16px; padding: 17px 0; border-top: 1px solid var(--case-line); }
+.casefile-shell .priority-list .severity { align-self: start; }
+.casefile-shell .priority-list h3 { margin: 0; color: var(--case-paper); font-size: 15px; }
+.casefile-shell .priority-list p { max-width: 78ch; margin: 7px 0 0; color: #bdcfce; font-size: 13px; line-height: 1.55; }
+.casefile-shell .priority-list .priority-status { margin-top: 3px; color: var(--case-fog); font-size: 12px; }
+.casefile-shell .priority-next strong { color: var(--case-mint); }
+.casefile-shell .priority-assets { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.casefile-shell .priority-assets code { display: block; max-width: 100%; padding: 3px 7px; overflow-wrap: anywhere; border: 1px solid var(--case-line); color: var(--case-paper); font: 11px/1.5 var(--case-mono); }
+.casefile-shell .priority-evidence { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 11px; }
+.casefile-shell .priority-evidence button { padding: 0; border: 0; background: none; color: var(--case-mint); font-size: 12px; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.casefile-shell .priority-evidence button:focus-visible { outline: 2px solid var(--case-mint); outline-offset: 3px; }
+.casefile-shell .priority-empty { margin: 0; color: var(--case-fog); font-size: 13px; }
+@media (max-width: 940px) { .casefile-shell .surface-strip { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); } }
+@media (max-width: 620px) { .casefile-shell .priority-list > li { grid-template-columns: 1fr; gap: 9px; } .casefile-shell .priority-list .severity { justify-self: start; } }

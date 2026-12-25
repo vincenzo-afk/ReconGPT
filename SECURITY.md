@@ -14,6 +14,6 @@ The maintainer will triage reports privately. No response-time commitment is mad
 
 ## Scope notes
 
-ReconGPT treats its passive-collection, consent, provenance, retention, and server-side credential boundaries as security-relevant. Reports concerning active-scanning regressions, data exposure, missing consent checks, cross-user access, secret leakage, unsafe source handling, or report-export disclosure are in scope.
+ReconGPT treats its passive-collection, consent, provenance, retention, and server-side credential boundaries as security-relevant. The one active module, `authorized-exposure`, requires both an operator setting and per-run authorization; any path around either gate is in scope. Reports concerning active-scanning regressions, data exposure, missing consent checks, cross-user access, secret leakage, unsafe source handling, or report-export disclosure are in scope.
 
 Questions about a collector’s public-source boundary or a proposed safety improvement can be opened as a public issue only when no vulnerability details or sensitive data are included.

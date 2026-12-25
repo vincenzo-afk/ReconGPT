@@ -3,7 +3,7 @@
 > **A public-evidence casefile for mapping an authorized attack surface without turning reconnaissance into an active scan.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-9fe8d6.svg)](./LICENSE)
-[![Collection](https://img.shields.io/badge/collection-40%20passive%20modules-9fe8d6.svg)](#module-catalogue)
+[![Collection](https://img.shields.io/badge/collection-51%20modules-9fe8d6.svg)](#module-catalogue)
 [![Transport](https://img.shields.io/badge/live%20updates-server--sent%20events-9fe8d6.svg)](#the-data-path)
 [![UI](https://img.shields.io/badge/interface-React%2019-9fe8d6.svg)](#technology-notes)
 
@@ -70,6 +70,12 @@ flowchart LR
 
 The browser uses typed tRPC procedures for application operations and the dedicated authenticated stream for run events.[2] The server normalizes results before storage, keeping runs, events, entities, relationships, and analyst settings distinct in the relational model. Drizzle provides the typed MySQL schema and migration layer.[3]
 
+### Cross-source analysis
+
+After collection, `server/recon/deep/correlation.ts` joins findings that mean more together than alone. For example, it links an internal-looking hostname to an address with known CVEs, or a monitor-only DMARC policy to a lookalike domain that can receive mail. Each priority pattern states its severity, whether it is confirmed or needs validation, the evidence it cites, and the next step. The rules are deterministic and do not depend on an AI provider.
+
+Credential patterns are redacted before they reach storage, the event stream, the AI provider, or a report, and are never tested for validity.
+
 ### Evidence vocabulary
 
 | Label          | Meaning in a ReconGPT result                                                |
@@ -133,6 +139,8 @@ URLSCAN_API_KEY=OPTIONAL_URLSCAN_KEY
 IPINFO_API_KEY=OPTIONAL_IPINFO_TOKEN
 ```
 
+Set `ACTIVE_CHECKS_ENABLED=true` only on a deployment whose users you trust to test targets they are authorized to test. Leave it unset on a public instance.
+
 `IPINFO_TOKEN` is accepted as a backward-compatible alternative to `IPINFO_API_KEY`. Only the server reads provider and analysis credentials.
 
 ```bash
@@ -168,7 +176,7 @@ The report formats preserve executive assessment, findings, an evidence-quality 
 
 ## <a name="module-catalogue"></a>Module catalogue
 
-The registry contains **40 passive modules**. Selectors are target-aware: a phone module will not run for a domain. The optional-provider label means a server-side key is required.
+The registry contains **51 modules**: 50 passive collectors and one direct check that is off by default. Selectors are target-aware: a phone module will not run for a domain. The optional-provider label means a server-side key is required.
 
 <details>
 <summary><strong>Open the complete collection catalogue</strong></summary>
@@ -215,6 +223,17 @@ The registry contains **40 passive modules**. Selectors are target-aware: a phon
 | `corporate-research`           | Corporate Pivots                | Corporate              | Organization                     | Public corporate research pivots.                                                   |
 | `phone-research`               | Phone Research Pivots           | Identity               | Phone                            | Public research pivots, not subscriber or carrier lookup.                           |
 | `asn-research`                 | ASN Research Pivots             | IP intelligence        | ASN                              | Autonomous-system research pivots.                                                  |
+| `subdomain-intelligence`       | Subdomain Surface & Takeover    | Domain                 | Domain, URL                      | Merges four sources, resolves hosts, infers roles, and finds dangling CNAMEs.       |
+| `exposed-services`             | Exposed Services & KEV          | Threat intelligence    | Domain, URL, IP                  | Shodan InternetDB (no key) ranked by CISA KEV and EPSS.                             |
+| `web-asset-analysis`           | Client Code Pattern Mining      | Web intelligence       | Domain, URL                      | Redacted credentials, endpoints, buckets, and source maps in public scripts.        |
+| `technology-vulnerabilities`   | Technology & Known Vulnerabilities | Infrastructure         | Domain, URL                      | Versioned fingerprints matched to OSV advisories.                                   |
+| `security-header-audit`        | Browser Security Policy Audit   | Infrastructure         | Domain, URL                      | Grades CSP, HSTS, framing, CORS, and cookies.                                       |
+| `tls-audit`                    | TLS Configuration Audit         | Infrastructure         | Domain, URL                      | Protocol versions, trust, hostname, and expiry.                                     |
+| `mail-spoofing`                | Mail Impersonation Resistance   | Domain                 | Domain, URL, email               | Recursive SPF, DMARC enforcement, and connected services.                           |
+| `url-pattern-mining`           | Archived URL Pattern Mining     | Historical             | Domain, URL                      | Groups up to 12,000 archived URLs by risk pattern.                                  |
+| `lookalike-domains`            | Active Lookalike Domains        | Brand intelligence     | Domain, URL                      | Resolves generated lookalikes in DNS; never visits them.                            |
+| `asn-intelligence`             | ASN Footprint                   | IP intelligence        | ASN                              | Announced prefixes and neighbours from RIPEstat.                                    |
+| `authorized-exposure`          | Authorized Exposure Verification | Web intelligence       | Domain, URL                      | **Active.** Off by default; see special handling paths.                             |
 
 </details>
 
@@ -223,6 +242,7 @@ The registry contains **40 passive modules**. Selectors are target-aware: a phon
 | Path                      | Guardrail                                                                                                                                        |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Email posture             | The analyst confirms ownership or authorization before the consent-bound path runs. Results remain posture signals, not account-ownership proof. |
+| Exposure verification     | Needs `ACTIVE_CHECKS_ENABLED=true` from the operator **and** the analyst's per-run authorization. Sends at most 17 GET requests: 16 fixed paths and one CORS check. File contents are never stored. |
 | Username presence         | Automated checks are bounded by research depth. Any listed platform presence still requires analyst review.                                      |
 | Image metadata            | A user-authorized upload is parsed ephemerally and the original image is not retained.                                                           |
 | Social and onion research | Public profile links and onion-index results are reviewable leads. No direct `.onion` access occurs.                                             |
@@ -261,6 +281,8 @@ ReconGPT/
 ├── server/
 │   ├── _core/                          # Runtime, OAuth, tRPC, Vite integration
 │   ├── recon/
+│   │   ├── deep/                       # Pattern engine, deep analysis, correlation
+│   │   ├── net.ts, dns.ts              # Private-network guard and DNS with HTTPS fallback
 │   │   ├── modules.ts                  # Passive collector registry and source safeguards
 │   │   ├── service.ts                  # Orchestration, normalization, grounded summary
 │   │   ├── routes.ts                   # Authenticated SSE recon endpoint
@@ -281,9 +303,9 @@ ReconGPT/
 
 ## <a name="what-is-shipped"></a>What is shipped
 
-The current release includes a casefile interface, 40 target-aware passive collectors, authenticated live streaming, source coverage and health ledgers, evidence-quality normalization, constrained AI analysis, preserved history, entity relationships, a filterable graph, three report formats, module preferences, consent-led identity collection, and administrator-only community-control configuration.
+The current release includes a casefile interface, 51 target-aware modules, cross-source priority patterns, authenticated live streaming, source coverage and health ledgers, evidence-quality normalization, constrained AI analysis, preserved history, entity relationships, a filterable graph, three report formats, module preferences, consent-led identity collection, and administrator-only community-control configuration.
 
-It also has deliberate boundaries. ReconGPT does not perform port scanning, credential attacks, exploitation, social engineering, direct dark-web access, message collection, or hidden identity resolution. Public sources can be incomplete, stale, rate-limited, or unavailable; the coverage ledger keeps those gaps visible.
+It also has deliberate boundaries. Apart from the opt-in exposure check, it contacts a target only through ordinary page, DNS, and TLS requests. ReconGPT does not perform port scanning, credential attacks, exploitation, social engineering, direct dark-web access, message collection, or hidden identity resolution. Public sources can be incomplete, stale, rate-limited, or unavailable; the coverage ledger keeps those gaps visible.
 
 There is no separate committed roadmap document. Changes should be proposed through GitHub issues and preserve the passive, evidence-first operating model.
 

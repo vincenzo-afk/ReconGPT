@@ -8,6 +8,15 @@ describe("ReconGPT target parsing", () => {
     expect(parseTarget("Example.COM")).toMatchObject({ type: "domain", normalized: "example.com" });
   });
 
+  it("classifies deep subdomains, ports, and IPv6 correctly", () => {
+    for (const name of ["a.b.example.com", "cdn1.example2.com", "x.s3.amazonaws.com", "acme.co.uk", "example.xn--p1ai"]) expect(parseTarget(name)).toMatchObject({ type: "domain", normalized: name });
+    expect(parseTarget("example.com:8080")).toMatchObject({ type: "domain", normalized: "example.com" });
+    expect(parseTarget("1.1.1.1:80")).toMatchObject({ type: "ip", normalized: "1.1.1.1" });
+    expect(parseTarget("[2606:4700::1111]:443")).toMatchObject({ type: "ip", normalized: "2606:4700::1111" });
+    expect(parseTarget("2606:4700::1111")).toMatchObject({ type: "ip" });
+    expect(parseTarget("john.smith")).toMatchObject({ type: "username" });
+  });
+
   it("identifies identity and network targets", () => {
     expect(parseTarget("Analyst@Example.com")).toMatchObject({ type: "email", normalized: "analyst@example.com", domain: "example.com" });
     expect(parseTarget("1.1.1.1")).toMatchObject({ type: "ip" });

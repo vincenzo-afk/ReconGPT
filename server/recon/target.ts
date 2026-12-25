@@ -1,8 +1,9 @@
+import { isIP } from "node:net";
 import { z } from "zod";
+import { getPublicSuffix, parse } from "tldts";
 import type { ReconTarget, TargetType } from "./types";
 
-const domainPattern = /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)\.(?:[a-z]{2,63})(?:\.[a-z]{2,63})?$/i;
-const ipv4Pattern = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
+const domainPattern = /^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const phonePattern = /^\+?[1-9]\d{6,14}$/;
 const asnPattern = /^AS\d{1,10}$/i;
@@ -19,15 +20,15 @@ export const reconRequestSchema = z.object({
 });
 
 function normalizeHostname(value: string) {
-  return value.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "");
+  return value.toLowerCase().replace(/^https?:\/\//, "").replace(/[/?#].*$/, "").replace(/^www\./, "").replace(/\.$/, "");
 }
 
 export function parseTarget(rawInput: string): ReconTarget {
   const raw = rawInput.trim();
   const normalizedCandidate = normalizeHostname(raw);
-  if (ipv4Pattern.test(normalizedCandidate) || normalizedCandidate.includes(":")) {
-    return { raw, normalized: normalizedCandidate, type: "ip", hostname: normalizedCandidate };
-  }
+  // "[2606:4700::1111]:443", "1.1.1.1:80" and "example.com:8080" all carry a port.
+  const withoutPort = normalizedCandidate.replace(/^\[([^\]]+)\](?::\d{1,5})?$/, "$1").replace(/^([^:]+):\d{1,5}$/, "$1");
+  if (isIP(withoutPort)) return { raw, normalized: withoutPort, type: "ip", hostname: withoutPort };
   if (emailPattern.test(raw)) {
     const normalized = raw.toLowerCase();
     return { raw, normalized, type: "email", domain: normalized.split("@")[1] };
@@ -40,8 +41,8 @@ export function parseTarget(rawInput: string): ReconTarget {
       return { raw, normalized: url.toString(), type: "url", hostname: url.hostname, domain: normalizeHostname(url.hostname) };
     }
   } catch { /* fall through */ }
-  if (domainPattern.test(normalizedCandidate)) {
-    return { raw, normalized: normalizedCandidate, type: "domain", hostname: normalizedCandidate, domain: normalizedCandidate };
+  if (domainPattern.test(withoutPort) && getPublicSuffix(withoutPort, { allowPrivateDomains: false }) !== null && parse(withoutPort).isIcann !== false) {
+    return { raw, normalized: withoutPort, type: "domain", hostname: withoutPort, domain: withoutPort };
   }
   if (raw.includes(" ")) return { raw, normalized: raw, type: "company" };
   return { raw, normalized: raw.replace(/^@/, "").toLowerCase(), type: "username" };

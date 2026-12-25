@@ -33,6 +33,9 @@ describe("ReconGPT evidence modeling", () => {
   it("derives a bounded evidence score from verified finding severities", () => {
     expect(calculateRisk([])).toEqual({ score: 0, level: "low" });
     expect(calculateRisk([{ severity: "high" }, { severity: "medium" }] as never)).toEqual({ score: 64, level: "high" });
+    expect(calculateRisk([{ severity: "high" }, ...Array(12).fill({ severity: "medium" })] as never)).toEqual({ score: 68, level: "high" });
+    expect(calculateRisk([{ severity: "critical", evidenceQuality: "lead" }] as never).level).toBe("medium");
+    expect(calculateRisk([{ severity: "critical" }] as never).level).toBe("critical");
   });
 
   it("connects each discovered entity to the normalized target in the graph", () => {
