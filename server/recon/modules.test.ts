@@ -8,7 +8,7 @@ const options = { dorkIntensity: "balanced" as const };
 describe("ReconGPT passive module routing", () => {
   it("selects passive web, archive, exposure, and provider modules for a domain", () => {
     const ids = modulesFor(parseTarget("example.com"), options).map(module => module.id);
-    expect(ids).toEqual(expect.arrayContaining(["crt-subdomains", "dns-posture", "email-disclosure", "dns-crosscheck", "certificate-timeline", "wayback", "historical-web-change", "common-crawl", "public-search", "public-web-crawl", "public-web-surface", "exposure-research", "public-advisory-pivots", "defensive-brand-leads", "routed-prefix", "network-ownership-context", "shodan", "virustotal"]));
+    expect(ids).toEqual(expect.arrayContaining(["crt-subdomains", "dns-posture", "email-disclosure", "dns-crosscheck", "certificate-timeline", "wayback", "historical-web-change", "common-crawl", "public-search", "public-web-crawl", "public-web-surface", "exposure-research", "public-advisory-pivots", "defensive-brand-leads", "routed-prefix", "network-ownership-context", "shodan", "virustotal", "subdomain-intelligence", "exposed-services", "web-asset-analysis", "technology-vulnerabilities", "security-header-audit", "tls-audit", "mail-spoofing", "url-pattern-mining", "lookalike-domains", "authorized-exposure"]));
   });
 
   it("adds public supply-chain context for username targets without enabling private-repository collection", () => {
@@ -28,7 +28,7 @@ describe("ReconGPT passive module routing", () => {
 
   it("routes phone and ASN targets to their non-enriching public research modules", () => {
     expect(modulesFor(parseTarget("+1 212 555 0100"), options).map(module => module.id)).toEqual(["phone-research"]);
-    expect(modulesFor(parseTarget("AS15169"), options).map(module => module.id)).toEqual(["asn-research"]);
+    expect(modulesFor(parseTarget("AS15169"), options).map(module => module.id)).toEqual(["asn-research", "asn-intelligence"]);
   });
 
   it("rejects non-public URL schemes and private-network crawl destinations before collection", () => {

@@ -27,6 +27,10 @@ describe("ReconGPT authorized passive-expansion run", () => {
     const events: Array<{ type: string; data?: unknown }> = [];
     const completed = await executeRecon({ userId: 1, rawTarget: "example.co.uk", context: "Authorized public test target", options: { dorkIntensity: "focused" }, emit: event => { events.push(event); } });
     expect(completed.findings).toEqual(expect.arrayContaining([expect.objectContaining({ moduleId: "email-disclosure", evidenceQuality: "direct", leadStatus: "verified" }), expect.objectContaining({ moduleId: "defensive-brand-leads", evidenceQuality: "lead", leadStatus: "review" })]));
+    const final = events.find(event => event.type === "run-completed")?.data as Record<string, unknown[]>;
+    expect(final.findings).toHaveLength(3);
+    expect(final.entities.length).toBeGreaterThan(0);
+    expect(final.intelligence).toHaveProperty("patterns");
     expect(completed.coverage).toEqual(expect.arrayContaining([expect.objectContaining({ moduleId: "email-disclosure", status: "completed" }), expect.objectContaining({ moduleId: "certificate-timeline", status: "completed" }), expect.objectContaining({ moduleId: "defensive-brand-leads", status: "completed" })]));
     expect(completed.entities).toEqual(expect.arrayContaining([expect.objectContaining({ entityType: "domain", value: "example.co.uk" })]));
     expect(events).toEqual(expect.arrayContaining([expect.objectContaining({ type: "run-completed", data: expect.objectContaining({ coverage: expect.arrayContaining([expect.objectContaining({ moduleId: "defensive-brand-leads", status: "completed" })]) }) })]));

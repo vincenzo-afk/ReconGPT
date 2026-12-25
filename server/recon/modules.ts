@@ -1,9 +1,14 @@
-import { resolve4, resolve6, resolveMx, resolveNs, resolveTxt, resolveCname, resolvePtr } from "node:dns/promises";
+import { isDefinitiveAbsence, resolve4, resolve6, resolveMx, resolveNs, resolveTxt, resolveCname, resolvePtr } from "./dns";
 import tls from "node:tls";
 import { load } from "cheerio";
 import robotsParser from "robots-parser";
 import { getDomain } from "tldts";
 import { ENV } from "../_core/env";
+import { isBlockedHost, isPrivateAddress, isPublicHost, readBounded, safeFetch } from "./net";
+import { authorizedExposure } from "./deep/authorized";
+import { asnIntelligence, exposedServices, lookalikeIntelligence, mailSpoofing, subdomainIntelligence, tlsAudit, urlPatternMining } from "./deep/infrastructure";
+import { securityHeaderAudit, technologyVulnerabilities, webAssetAnalysis } from "./deep/web";
+import { faviconPivot, passiveDnsHistory } from "./deep/pivots";
 import type { ModuleDefinition, ModuleResult, ReconFinding, ReconOptions, ReconTarget, RiskLevel } from "./types";
 import { certificateTimeline, defensiveBrandLeads, emailDisclosureIntelligence, githubSupplyChain, historicalWebChange, networkOwnershipContext, publicAdvisoryPivots } from "./passiveExpansion";
 import { publicUsernamePresence } from "./usernamePresence";
@@ -14,6 +19,12 @@ const fetchText = async (url: string, init: RequestInit = {}) => {
   const response = await fetch(url, { ...init, headers: { "User-Agent": "ReconGPT/2.0 (passive-intelligence)", ...(init.headers || {}) }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
   return response.text();
+};
+/** For target-controlled URLs: validates each redirect hop and caps the body. */
+const targetText = async (url: string) => {
+  const { response } = await safeFetch(url, { timeoutMs: TIMEOUT_MS });
+  if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+  return readBounded(response, 500_000);
 };
 const fetchJson = async <T>(url: string, init: RequestInit = {}) => JSON.parse(await fetchText(url, init)) as T;
 const safe = async <T>(fallback: T, fn: () => Promise<T>) => { try { return await fn(); } catch { return fallback; } };
@@ -26,9 +37,9 @@ const query = (q: string) => `https://www.google.com/search?q=${encodeURICompone
 const CRAWLER_AGENT = "ReconGPT/2.1 (authorized-public-research)";
 const CRAWL_TIMEOUT_MS = 8_000;
 const MAX_HTML_BYTES = 360_000;
-const privateIpv4 = (value: string) => /^(?:0\.|10\.|127\.|169\.254\.|172\.(?:1[6-9]|2\d|3[0-1])\.|192\.0\.0\.|192\.0\.2\.|192\.168\.|198\.1[89]\.|198\.51\.100\.|203\.0\.113\.|224\.|23\d\.|24\d\.|25[0-5]\.)/.test(value);
-const privateIpv6 = (value: string) => /^(?:::1|fe[89ab]|f[cd]|::ffff:(?:0*:)?(?:127|10|192\.168)\.)/i.test(value);
-const blockedHost = (hostname: string) => hostname === "localhost" || hostname.endsWith(".localhost") || hostname.endsWith(".local") || hostname.endsWith(".internal") || hostname.endsWith(".test") || hostname.endsWith(".invalid");
+const privateIpv4 = isPrivateAddress;
+const privateIpv6 = isPrivateAddress;
+const blockedHost = isBlockedHost;
 
 function normalizedHttpUrl(value: string) {
   try {
@@ -40,9 +51,7 @@ function normalizedHttpUrl(value: string) {
 }
 
 async function isSafePublicUrl(candidate: URL) {
-  if (blockedHost(candidate.hostname)) return false;
-  const addresses = await resolveHost(candidate.hostname);
-  return addresses.length > 0 && addresses.every(address => !privateIpv4(address) && !privateIpv6(address));
+  return isPublicHost(candidate.hostname);
 }
 
 async function readLimited(response: Response, maxBytes = MAX_HTML_BYTES) {
@@ -106,18 +115,20 @@ async function crtSh(target: ReconTarget): Promise<ModuleResult> {
 
 async function dnsRecords(target: ReconTarget): Promise<ModuleResult> {
   const host = hostOf(target);
+  // An unanswered lookup is unknown, not absent, and must not raise severity.
+  let dmarcKnown = true;
   const dkimSelectors = ["default", "selector1", "selector2", "google", "mail"];
   const [a, aaaa, mx, ns, txt, cname, dmarc, ...dkimResults] = await Promise.all([
-    safe<string[]>([], () => resolve4(host)), safe<string[]>([], () => resolve6(host)), safe<Array<{ exchange: string; priority: number }>>([], () => resolveMx(host)), safe<string[]>([], () => resolveNs(host)), safe<string[][]>([], () => resolveTxt(host)), safe<string[]>([], () => resolveCname(host)), safe<string[][]>([], () => resolveTxt(`_dmarc.${host}`)),
+    safe<string[]>([], () => resolve4(host)), safe<string[]>([], () => resolve6(host)), safe<Array<{ exchange: string; priority: number }>>([], () => resolveMx(host)), safe<string[]>([], () => resolveNs(host)), safe<string[][]>([], () => resolveTxt(host)), safe<string[]>([], () => resolveCname(host)), resolveTxt(`_dmarc.${host}`).catch(error => { dmarcKnown = isDefinitiveAbsence(error); return [] as string[][]; }),
     ...dkimSelectors.map(selector => safe<string[][]>([], () => resolveTxt(`${selector}._domainkey.${host}`))),
   ]);
   const spf = txt.map(value => value.join("")).filter(value => value.toLowerCase().startsWith("v=spf1"));
   const dmarcText = dmarc.map(value => value.join("")).filter(value => value.toLowerCase().startsWith("v=dmarc1"));
   const dkim = dkimResults.map((records, index) => ({ selector: dkimSelectors[index], records: records.map(record => record.join("")) })).filter(entry => entry.records.length > 0);
   const data = { host, a, aaaa, mx, ns, txt: txt.map(value => value.join("")), spf, dmarc: dmarcText, cname, dkim, dkimMethodNote: "ReconGPT checks common public selectors. Absence does not prove DKIM is not deployed; an organization may use another selector." };
-  const record = finding("dns-posture", "Domain", "DNS and email-authentication posture", `Collected ${a.length + aaaa.length} address record(s), ${mx.length} MX record(s), and ${ns.length} nameserver(s).`, data, dmarcText.length === 0 ? "medium" : "low", 95, `https://dns.google/query?name=${host}`);
+  const record = finding("dns-posture", "Domain", "DNS and email-authentication posture", `Collected ${a.length + aaaa.length} address record(s), ${mx.length} MX record(s), and ${ns.length} nameserver(s).`, data, dmarcKnown && dmarcText.length === 0 ? "medium" : "low", 95, `https://dns.google/query?name=${host}`);
   record.entities = [...[...a, ...aaaa].map(value => ({ type: "ip" as const, value, confidence: 95 })), { type: "domain" as const, value: host, confidence: 96 }];
-  return { findings: [record] };
+  return { findings: [record], notices: dmarcKnown ? undefined : ["The DMARC lookup did not complete, so its absence was not assessed."] };
 }
 
 async function dnsCrosscheck(target: ReconTarget): Promise<ModuleResult> {
@@ -149,6 +160,7 @@ async function rdapWhois(target: ReconTarget): Promise<ModuleResult> {
 
 async function tlsCertificate(target: ReconTarget): Promise<ModuleResult> {
   const host = hostOf(target);
+  if (!(await isPublicHost(host))) return { findings: [], notices: ["TLS collection skipped because the host does not resolve to a permitted public address."] };
   const data = await certificateFor(host);
   const expiry = data.valid_to ? new Date(String(data.valid_to)).getTime() - Date.now() : null;
   const severity: RiskLevel = expiry !== null && expiry < 30 * 86_400_000 ? "medium" : "low";
@@ -161,17 +173,17 @@ async function tlsCertificate(target: ReconTarget): Promise<ModuleResult> {
 
 async function httpFingerprint(target: ReconTarget): Promise<ModuleResult> {
   const host = hostOf(target);
-  const response = await fetch(`https://${host}`, { redirect: "follow", headers: { "User-Agent": "ReconGPT/2.0 (passive-intelligence)" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-  const body = await response.text();
+  const { response, url: finalUrl } = await safeFetch(`https://${host}`, { timeoutMs: TIMEOUT_MS });
+  const body = await readBounded(response, 1_000_000);
   const headers = Object.fromEntries(response.headers.entries());
   const tech = [
     ["Cloudflare", /cloudflare/i.test(headers.server || "") || /__cf|cf-ray/i.test(body)], ["WordPress", /wp-content|wp-includes/i.test(body)], ["React", /_next\/static|react/i.test(body)], ["Next.js", /_next\//i.test(body)], ["Google Analytics", /googletagmanager|google-analytics/i.test(body)], ["Bootstrap", /bootstrap(?:\.min)?\.css/i.test(body)], ["jQuery", /jquery(?:\.min)?\.js/i.test(body)], ["Shopify", /cdn\.shopify\.com|shopify-section/i.test(body)],
   ].filter(([, matches]) => matches).map(([name]) => name);
   const security = { hsts: Boolean(headers["strict-transport-security"]), csp: Boolean(headers["content-security-policy"]), frameOptions: Boolean(headers["x-frame-options"]), nosniff: Boolean(headers["x-content-type-options"]), referrerPolicy: Boolean(headers["referrer-policy"]) };
   const missing = Object.entries(security).filter(([, enabled]) => !enabled).map(([header]) => header);
-  const data = { url: response.url, status: response.status, headers, technologies: tech, securityHeaders: security, cdnOrWafSignals: tech.includes("Cloudflare") ? ["Cloudflare"] : [], missingSecurityHeaders: missing };
-  const record = finding("http-fingerprint", "Infrastructure", "HTTP posture and technology fingerprint", `The target returned HTTP ${response.status}; ${tech.length ? tech.join(", ") : "no strong framework signal"} was detected from public response metadata.`, data, missing.length >= 3 ? "medium" : "low", 88, response.url);
-  record.entities = [{ type: "url", value: response.url, confidence: 96 }, { type: "domain", value: host, confidence: 94 }];
+  const data = { url: finalUrl.toString(), status: response.status, headers, technologies: tech, securityHeaders: security, cdnOrWafSignals: tech.includes("Cloudflare") ? ["Cloudflare"] : [], missingSecurityHeaders: missing };
+  const record = finding("http-fingerprint", "Infrastructure", "HTTP posture and technology fingerprint", `The target returned HTTP ${response.status}; ${tech.length ? tech.join(", ") : "no strong framework signal"} was detected from public response metadata.`, data, missing.length >= 3 ? "medium" : "low", 88, finalUrl.toString());
+  record.entities = [{ type: "url", value: finalUrl.toString(), confidence: 96 }, { type: "domain", value: host, confidence: 94 }];
   return { findings: [record] };
 }
 
@@ -288,7 +300,7 @@ async function dorkBuilder(target: ReconTarget, options: ReconOptions): Promise<
 
 async function publicWebSurface(target: ReconTarget): Promise<ModuleResult> {
   const host = hostOf(target);
-  const [robots, sitemap, security] = await Promise.all([safe<string>("", () => fetchText(`https://${host}/robots.txt`)), safe<string>("", () => fetchText(`https://${host}/sitemap.xml`)), safe<string>("", () => fetchText(`https://${host}/.well-known/security.txt`))]);
+  const [robots, sitemap, security] = await Promise.all([safe<string>("", () => targetText(`https://${host}/robots.txt`)), safe<string>("", () => targetText(`https://${host}/sitemap.xml`)), safe<string>("", () => targetText(`https://${host}/.well-known/security.txt`))]);
   const snippet = (value: string) => value.slice(0, 8_000);
   const publicUrls = [`https://${host}/robots.txt`, `https://${host}/sitemap.xml`, `https://${host}/.well-known/security.txt`];
   const data = { host, robots: { available: Boolean(robots), content: snippet(robots) }, sitemap: { available: Boolean(sitemap), content: snippet(sitemap) }, securityTxt: { available: Boolean(security), content: snippet(security) }, publicUrls };
@@ -299,10 +311,10 @@ async function publicWebSurface(target: ReconTarget): Promise<ModuleResult> {
 
 async function documentMetadata(target: ReconTarget): Promise<ModuleResult> {
   const url = target.normalized;
-  const response = await fetch(url, { method: "HEAD", redirect: "follow", headers: { "User-Agent": "ReconGPT/2.0 (passive-intelligence)" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const { response, url: finalUrl } = await safeFetch(url, { method: "HEAD", timeoutMs: TIMEOUT_MS });
   const headers = Object.fromEntries(response.headers.entries());
-  const record = finding("document-metadata", "Document Intelligence", "Public document HTTP metadata", "Collected metadata exposed by the public HTTP response only; ReconGPT did not download, OCR, or execute the document.", { requestedUrl: url, finalUrl: response.url, status: response.status, contentType: headers["content-type"] || "unknown", contentLength: headers["content-length"] || "unknown", lastModified: headers["last-modified"] || null, contentDisposition: headers["content-disposition"] || null, etag: headers.etag || null, headers }, "low", 96, response.url);
-  record.entities = [{ type: "url", value: response.url, confidence: 98 }];
+  const record = finding("document-metadata", "Document Intelligence", "Public document HTTP metadata", "Collected metadata exposed by the public HTTP response only; ReconGPT did not download, OCR, or execute the document.", { requestedUrl: url, finalUrl: finalUrl.toString(), status: response.status, contentType: headers["content-type"] || "unknown", contentLength: headers["content-length"] || "unknown", lastModified: headers["last-modified"] || null, contentDisposition: headers["content-disposition"] || null, etag: headers.etag || null, headers }, "low", 96, finalUrl.toString());
+  record.entities = [{ type: "url", value: finalUrl.toString(), confidence: 98 }];
   return { findings: [record] };
 }
 
@@ -386,7 +398,7 @@ async function robotsAwareCrawl(target: ReconTarget, options: ReconOptions): Pro
   const origin = start.origin;
   const robotsUrl = new URL("/robots.txt", origin).toString();
   let robotsText = "";
-  try { robotsText = await fetchText(robotsUrl, { headers: { "User-Agent": CRAWLER_AGENT }, signal: AbortSignal.timeout(CRAWL_TIMEOUT_MS) }); }
+  try { robotsText = await targetText(robotsUrl); }
   catch { return { findings: [], notices: ["Public-web crawl skipped because robots.txt was unavailable. ReconGPT uses strict robots-aware collection and does not crawl when policy cannot be read."] }; }
   const robots = robotsParser(robotsUrl, robotsText);
   const maxPages = options.dorkIntensity === "deep" ? 12 : options.dorkIntensity === "balanced" ? 6 : 3;
@@ -596,6 +608,19 @@ export const MODULES: ModuleDefinition[] = [
   { id: "corporate-research", label: "Corporate Pivots", category: "Corporate", appliesTo: ["company"], execute: corporateLinks },
   { id: "phone-research", label: "Phone Research Pivots", category: "Identity", appliesTo: ["phone"], execute: phoneResearch },
   { id: "asn-research", label: "ASN Research Pivots", category: "IP Intelligence", appliesTo: ["asn"], execute: asnResearch },
+  { id: "subdomain-intelligence", label: "Subdomain Surface & Takeover", category: "Domain", appliesTo: ["domain", "url"], execute: subdomainIntelligence },
+  { id: "exposed-services", label: "Exposed Services & KEV", category: "Threat Intelligence", appliesTo: ["domain", "url", "ip"], execute: exposedServices },
+  { id: "web-asset-analysis", label: "Client Code Pattern Mining", category: "Web Intelligence", appliesTo: ["domain", "url"], execute: webAssetAnalysis },
+  { id: "technology-vulnerabilities", label: "Technology & Known Vulnerabilities", category: "Infrastructure", appliesTo: ["domain", "url"], execute: technologyVulnerabilities },
+  { id: "security-header-audit", label: "Browser Security Policy Audit", category: "Infrastructure", appliesTo: ["domain", "url"], execute: securityHeaderAudit },
+  { id: "tls-audit", label: "TLS Configuration Audit", category: "Infrastructure", appliesTo: ["domain", "url"], execute: tlsAudit },
+  { id: "mail-spoofing", label: "Mail Impersonation Resistance", category: "Domain", appliesTo: ["domain", "url", "email"], execute: mailSpoofing },
+  { id: "url-pattern-mining", label: "Archived URL Pattern Mining", category: "Historical", appliesTo: ["domain", "url"], execute: urlPatternMining },
+  { id: "lookalike-domains", label: "Active Lookalike Domains", category: "Brand Intelligence", appliesTo: ["domain", "url"], execute: lookalikeIntelligence },
+  { id: "asn-intelligence", label: "ASN Footprint", category: "IP Intelligence", appliesTo: ["asn"], execute: asnIntelligence },
+  { id: "passive-dns-history", label: "Passive DNS History", category: "Historical", appliesTo: ["domain", "url"], execute: passiveDnsHistory },
+  { id: "favicon-pivot", label: "Favicon Fingerprint", category: "Web Intelligence", appliesTo: ["domain", "url"], execute: faviconPivot },
+  { id: "authorized-exposure", label: "Authorized Exposure Verification", category: "Web Intelligence", appliesTo: ["domain", "url"], execute: authorizedExposure },
 ];
 
 export function modulesFor(target: ReconTarget, options: ReconOptions) {

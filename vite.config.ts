@@ -150,7 +150,23 @@ function vitePluginManusDebugCollector(): Plugin {
   };
 }
 
-const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector()];
+const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), vitePluginAnalytics()];
+
+/** Adds the analytics tag only when the deployment configures it. */
+function vitePluginAnalytics(): Plugin {
+  let env: Record<string, string> = {};
+  return {
+    name: "recongpt-analytics",
+    configResolved(config) {
+      env = config.env;
+    },
+    transformIndexHtml() {
+      const { VITE_ANALYTICS_ENDPOINT: endpoint, VITE_ANALYTICS_WEBSITE_ID: id } = env;
+      if (!endpoint || !id) return [];
+      return [{ tag: "script", attrs: { defer: true, src: `${endpoint}/umami`, "data-website-id": id }, injectTo: "body" }];
+    },
+  };
+}
 
 export default defineConfig({
   plugins,

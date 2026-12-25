@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { analystSettings, entityRelationships, InsertUser, reconEntities, reconEvents, reconRuns, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
@@ -120,7 +120,9 @@ export async function saveEntitiesAndRelationships(
 export async function getReconRunsForUser(userId: number) {
   const db = await getDb();
   if (!db) return [];
-  return db.select().from(reconRuns).where(eq(reconRuns.userId, userId)).orderBy(desc(reconRuns.startedAt)).limit(50);
+  // The result payload can be megabytes per run, and a list never shows it.
+  const { resultsJson: _results, summary: _summary, ...columns } = getTableColumns(reconRuns);
+  return db.select(columns).from(reconRuns).where(eq(reconRuns.userId, userId)).orderBy(desc(reconRuns.startedAt)).limit(50);
 }
 
 export async function getReconRunForUser(userId: number, runId: string) {
@@ -128,6 +130,29 @@ export async function getReconRunForUser(userId: number, runId: string) {
   if (!db) return undefined;
   const rows = await db.select().from(reconRuns).where(and(eq(reconRuns.userId, userId), eq(reconRuns.id, runId))).limit(1);
   return rows[0];
+}
+
+/** The completed run of the same target that came just before this one. */
+export async function getPreviousReconRun(run: Pick<typeof reconRuns.$inferSelect, "userId" | "target" | "startedAt">) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const rows = await db.select().from(reconRuns).where(and(eq(reconRuns.userId, run.userId), eq(reconRuns.target, run.target), eq(reconRuns.status, "completed"), lt(reconRuns.startedAt, run.startedAt))).orderBy(desc(reconRuns.startedAt)).limit(1);
+  return rows[0];
+}
+
+/** Deletes one run and everything collected for it. Returns false if this user does not own it. */
+export async function deleteReconRun(userId: number, runId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database unavailable");
+  return db.transaction(async tx => {
+    const owned = await tx.select({ id: reconRuns.id }).from(reconRuns).where(and(eq(reconRuns.userId, userId), eq(reconRuns.id, runId))).limit(1);
+    if (!owned.length) return false;
+    await tx.delete(entityRelationships).where(eq(entityRelationships.runId, runId));
+    await tx.delete(reconEntities).where(eq(reconEntities.runId, runId));
+    await tx.delete(reconEvents).where(eq(reconEvents.runId, runId));
+    await tx.delete(reconRuns).where(eq(reconRuns.id, runId));
+    return true;
+  });
 }
 
 export async function getReconEventsForRun(runId: string) {

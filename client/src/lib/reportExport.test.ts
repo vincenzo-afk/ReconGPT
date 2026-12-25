@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { markdownReport, printableHtmlReport } from "./reportExport";
 
 const result = {
+  intelligence: { patterns: [{ title: "Dangling <b>DNS</b>", severity: "high", confidence: 80, status: "needs-validation", rationale: "Two sources agree.", nextStep: "Remove the record.", assets: ["old`.example.com"] }] },
   target: { normalized: "example.com", type: "domain" },
   completedAt: "2026-08-14T12:00:00.000Z",
   risk: { score: 24, level: "medium" },
@@ -17,6 +18,9 @@ describe("ReconGPT report export", () => {
     expect(markdown).toContain("# ReconGPT Intelligence Report");
     expect(markdown).toContain("example.com");
     expect(markdown).toContain("24/100");
+    expect(markdown).toContain("## Priority patterns");
+    expect(markdown).toContain("needs validation, 80% confidence");
+    expect(markdown).toContain("`old.example.com`");
     expect(markdown).toContain("Source coverage and limitations");
     expect(markdown).toContain("Provider timeout");
     expect(markdown).toContain("Persistence warning");
@@ -34,5 +38,6 @@ describe("ReconGPT report export", () => {
     expect(html).toContain("lead · review");
     expect(html).toContain("&lt;unsafe&gt;");
     expect(html).not.toContain("<unsafe>");
+    expect(html).toContain("Dangling &lt;b&gt;DNS&lt;/b&gt;");
   });
 });

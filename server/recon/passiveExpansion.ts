@@ -1,13 +1,13 @@
-import { resolve4, resolve6, resolveCaa, resolveTxt } from "node:dns/promises";
+import { resolve4, resolve6, resolveCaa, resolveTxt } from "./dns";
 import { getDomain } from "tldts";
+import { isBlockedHost, isPrivateAddress, isPublicHost } from "./net";
 import type { ModuleResult, ReconFinding, ReconOptions, ReconTarget, RiskLevel } from "./types";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const PUBLIC_AGENT = "ReconGPT/2.2 (authorized-passive-research)";
-const privateIpv4 = (value: string) => /^(?:0\.|10\.|127\.|169\.254\.|172\.(?:1[6-9]|2\d|3[0-1])\.|192\.0\.0\.|192\.0\.2\.|192\.168\.|198\.1[89]\.|198\.51\.100\.|203\.0\.113\.|224\.|23\d\.|24\d\.|25[0-5]\.)/.test(value);
-const privateIpv6 = (value: string) => /^(?:::1|fe[89ab]|f[cd]|::ffff:(?:0*:)?(?:127|10|192\.168)\.)/i.test(value);
-const blockedHost = (hostname: string) => hostname === "localhost" || hostname.endsWith(".localhost") || hostname.endsWith(".local") || hostname.endsWith(".internal") || hostname.endsWith(".test") || hostname.endsWith(".invalid");
-const isIp = (value: string) => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(value) || value.includes(":");
+const privateIpv4 = isPrivateAddress;
+const privateIpv6 = isPrivateAddress;
+const blockedHost = isBlockedHost;
 const rootDomain = (hostname: string) => getDomain(hostname, { allowPrivateDomains: false }) || hostname.toLowerCase();
 const hostOf = (target: ReconTarget) => target.hostname || target.domain || target.normalized;
 const uid = () => crypto.randomUUID().slice(0, 16);
@@ -18,17 +18,9 @@ function evidenceFinding(moduleId: string, category: string, title: string, summ
 }
 
 async function safe<T>(fallback: T, action: () => Promise<T>) { try { return await action(); } catch { return fallback; } }
-async function publicHost(hostname: string) {
-  if (blockedHost(hostname) || privateIpv4(hostname) || privateIpv6(hostname)) return false;
-  if (isIp(hostname)) return true;
-  const [ipv4, ipv6] = await Promise.all([safe<string[]>([], () => resolve4(hostname)), safe<string[]>([], () => resolve6(hostname))]);
-  const addresses = [...ipv4, ...ipv6];
-  return addresses.length > 0 && addresses.every(address => !privateIpv4(address) && !privateIpv6(address));
-}
-
 async function safePublicText(url: string) {
   const parsed = new URL(url);
-  if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || !(await publicHost(parsed.hostname))) return null;
+  if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || !(await isPublicHost(parsed.hostname))) return null;
   const response = await fetch(parsed, { redirect: "manual", headers: { "User-Agent": PUBLIC_AGENT, Accept: "text/plain,text/*;q=0.8" }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   const type = response.headers.get("content-type") || "";
   if (!response.ok || !/text\/(plain|html)|application\/security-txt/i.test(type)) return null;
