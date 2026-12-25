@@ -1,7 +1,7 @@
 import { MODULES } from "./modules";
 
 /** Added in 3.0. Settings saved earlier are a bare array that could not mention these. */
-const ADDED_IN_V3 = ["subdomain-intelligence", "exposed-services", "web-asset-analysis", "technology-vulnerabilities", "security-header-audit", "tls-audit", "mail-spoofing", "url-pattern-mining", "lookalike-domains", "asn-intelligence", "authorized-exposure"];
+const ADDED_IN_V3 = ["subdomain-intelligence", "exposed-services", "web-asset-analysis", "technology-vulnerabilities", "security-header-audit", "tls-audit", "mail-spoofing", "url-pattern-mining", "lookalike-domains", "asn-intelligence", "authorized-exposure", "passive-dns-history", "favicon-pivot"];
 
 /** Records which modules existed at save time, so later additions default to on. */
 export function serializeEnabledModules(enabled: string[]) {

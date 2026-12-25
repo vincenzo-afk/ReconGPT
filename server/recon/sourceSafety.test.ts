@@ -11,7 +11,7 @@ function sourceFiles(directory: string): string[] {
 
 describe("ReconGPT credential boundaries", () => {
   it("does not place credential-shaped values in browser or server source", () => {
-    const files = ["client", "server", "drizzle"].flatMap(directory => sourceFiles(join(process.cwd(), directory))).filter(path => /\.(?:ts|tsx|css)$/.test(path));
+    const files = ["client", "server", "shared", "drizzle"].flatMap(directory => sourceFiles(join(process.cwd(), directory))).filter(path => /\.(?:ts|tsx|css)$/.test(path));
     const values = files.map(path => readFileSync(path, "utf8")).join("\n");
     expect(values).not.toMatch(/gsk_[A-Za-z0-9_-]{20,}/);
     expect(values).not.toMatch(/(?:sk|rk)_[A-Za-z0-9_-]{24,}/);

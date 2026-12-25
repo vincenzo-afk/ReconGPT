@@ -12,6 +12,21 @@ const message = (error: unknown) => error instanceof Error ? error.message : "un
 
 export type HostRecord = { host: string; sources: string[]; addresses: string[]; cname: string | null; roles: string[]; answered: boolean };
 
+const ENVIRONMENTS = ["dev", "staging", "test", "uat", "qa", "admin", "api", "internal", "old", "beta"];
+/** Candidate names built from the target's own naming habits. */
+export function permuteNames(hosts: string[], domain: string, known: Set<string>, limit = 150) {
+  const guesses = new Set<string>();
+  const add = (label: string) => { const name = `${label}.${domain}`; if (!known.has(name)) guesses.add(name); };
+  const labels = hosts.filter(host => host.endsWith(`.${domain}`)).map(host => host.slice(0, -domain.length - 1)).filter(label => label !== "www" && label.length <= 40);
+  for (const label of labels) {
+    const number = label.match(/^(.*?)(\d{1,3})(\D*)$/);
+    if (number) for (const step of [-1, 1, 2]) { const next = Number(number[2]) + step; if (next >= 0) add(`${number[1]}${String(next).padStart(number[2].length, "0")}${number[3]}`); }
+  }
+  ENVIRONMENTS.forEach(add);
+  for (const word of ENVIRONMENTS) for (const label of labels.filter(item => !item.includes(".")).slice(0, 20)) { add(`${label}-${word}`); add(`${word}-${label}`); }
+  return Array.from(guesses).slice(0, limit);
+}
+
 export const discoverHosts = perRun(async (target: ReconTarget, options: ReconOptions) => {
   const domain = domainOf(target);
   const names = new Map<string, Set<string>>();
@@ -29,6 +44,9 @@ export const discoverHosts = perRun(async (target: ReconTarget, options: ReconOp
       if (!response.ok || /^(?:error|API count)/i.test(text)) throw new Error("query quota reached or unavailable");
       return text.split("\n").map(line => line.split(",")[0]);
     }],
+    ["Subdomain Center", () => apiJson<string[]>(`https://api.subdomain.center/?domain=${encodeURIComponent(domain)}`)],
+    ["AnubisDB", () => apiJson<string[]>(`https://anubisdb.com/anubis/subdomains/${encodeURIComponent(domain)}`)],
+    ["urlscan.io", async () => (await apiJson<{ results: Array<{ page?: { domain?: string }; task?: { domain?: string } }> }>(`https://urlscan.io/api/v1/search/?q=domain:${encodeURIComponent(domain)}&size=100`)).results.flatMap(row => [row.page?.domain || "", row.task?.domain || ""])],
     ["Wayback Machine", async () => (await archivedUrls(target, options)).urls.flatMap(url => { try { return [new URL(url).hostname]; } catch { return []; } })],
   ];
   await Promise.all(sources.map(async ([label, load]) => { try { add(label, await load()); } catch (error) { failures.push(`${label}: ${message(error)}`); } }));
@@ -39,15 +57,22 @@ export const discoverHosts = perRun(async (target: ReconTarget, options: ReconOp
   // Hosts whose names suggest a sensitive role are resolved before the budget runs out.
   const ranked = Array.from(names.keys()).sort((a, b) => classifyHost(b, domain).length - classifyHost(a, domain).length || a.length - b.length);
   const selected = ranked.slice(0, budget(options, 40, 150, 400));
-  const hosts: HostRecord[] = await mapLimit(selected, 16, async host => {
+  const resolved: HostRecord[] = await mapLimit(selected, 16, async host => {
     let answered = true;
     const [addresses, cname] = await Promise.all([resolveAddresses(host).catch(() => { answered = false; return [] as string[]; }), resolveCname(host).then(values => values[0] || null, () => null)]);
     return { host, sources: Array.from(names.get(host) || []), addresses, cname, roles: classifyHost(host, domain), answered };
   });
+  // Deep runs also try names derived from the ones already found, unless a wildcard would answer for all of them.
+  const guesses = options.dorkIntensity === "deep" && !wildcard.length ? permuteNames(resolved.filter(host => host.addresses.length).map(host => host.host), domain, new Set(names.keys())) : [];
+  const derived = (await mapLimit(guesses, 16, async (host): Promise<HostRecord | null> => {
+    const addresses = await resolveAddresses(host).catch(() => [] as string[]);
+    return addresses.length ? { host, sources: ["DNS permutation"], addresses, cname: await resolveCname(host).then(values => values[0] || null, () => null), roles: classifyHost(host, domain), answered: true } : null;
+  })).filter(item => item !== null);
+  const hosts = [...resolved, ...derived];
   const unanswered = hosts.filter(host => !host.answered).length;
   if (unanswered > hosts.length / 2) throw new Error(`DNS did not answer for ${unanswered} of ${hosts.length} hostnames, so the live surface is unknown`);
   if (unanswered) failures.push(`DNS: no answer for ${plural(unanswered, "hostname")}`);
-  return { domain, total: names.size, allNames: ranked, hosts, wildcard, failures, sourceCount: sources.length - sourceFailures };
+  return { domain, total: names.size + derived.length, checked: resolved.length, derived: derived.length, allNames: ranked, hosts, wildcard, failures, sourceCount: sources.length - sourceFailures };
 });
 
 /** Services where a deprovisioned tenant name can be claimed by someone else. */
@@ -103,10 +128,10 @@ export async function subdomainIntelligence(target: ReconTarget, options: ReconO
   entities.push(...addresses.map(value => ({ type: "ip" as const, value, confidence: 95 })));
   const findings = [makeFinding({
     moduleId: "subdomain-intelligence", category: "Domain", title: "Subdomain attack surface",
-    summary: `Merged ${plural(found.total, "name")} from ${plural(found.sourceCount, "independent source")}; ${live.length} of ${found.hosts.length} checked resolve now across ${plural(clusters.size, "address", "addresses")}.${sensitive.length ? ` Notable roles by name: ${sensitive.map(role => `${role} (${roles[role].length})`).join(", ")}.` : ""}${internal.length ? ` ${plural(internal.length, "name")} resolve to private addresses.` : ""}`,
+    summary: `Merged ${plural(found.total, "name")} from ${plural(found.sourceCount, "independent source")}; ${live.length - found.derived} of ${found.checked} checked resolve now${found.derived ? `, plus ${found.derived} found by trying similar names` : ""}, across ${plural(clusters.size, "address", "addresses")}.${sensitive.length ? ` Notable roles by name: ${sensitive.map(role => `${role} (${roles[role].length})`).join(", ")}.` : ""}${internal.length ? ` ${plural(internal.length, "name")} resolve to private addresses.` : ""}`,
     severity: internal.length || sensitive.length >= 2 ? "medium" : "low", confidence: found.sourceCount > 1 ? 94 : 82, evidenceQuality: found.sourceCount > 1 ? "corroborated" : "direct", sourceCount: found.sourceCount, sourceUrl: `https://crt.sh/?q=%25.${found.domain}`,
     limitations: ["Roles are inferred from hostnames only.", ...(found.wildcard.length ? ["Wildcard DNS is active, so some names resolve without a dedicated service behind them."] : []), ...(found.total > found.hosts.length ? [`${found.total - found.hosts.length} further names were not resolved at this depth.`] : [])],
-    data: { domain: found.domain, totalNames: found.total, resolved: live.length, wildcardAddresses: found.wildcard, roles, internalAddressLeaks: internal, namingConventions: namingConventions(found.allNames), sharedHosting: Array.from(clusters).filter(([, hosts]) => hosts.length > 1).sort((a, b) => b[1].length - a[1].length).slice(0, 20).map(([address, hosts]) => ({ address, count: hosts.length, hosts: hosts.slice(0, 12) })), hosts: live.slice(0, 300).map(host => ({ ...host, wildcard: isWildcard(host) })), unresolved: found.hosts.filter(host => host.answered && !host.addresses.length).map(host => host.host).slice(0, 80) },
+    data: { domain: found.domain, totalNames: found.total, sourceFailures: found.failures, resolved: live.length, wildcardAddresses: found.wildcard, roles, internalAddressLeaks: internal, namingConventions: namingConventions(found.allNames), sharedHosting: Array.from(clusters).filter(([, hosts]) => hosts.length > 1).sort((a, b) => b[1].length - a[1].length).slice(0, 20).map(([address, hosts]) => ({ address, count: hosts.length, hosts: hosts.slice(0, 12) })), hosts: live.slice(0, 500).map(host => ({ ...host, wildcard: isWildcard(host) })), unresolved: found.hosts.filter(host => host.answered && !host.addresses.length).map(host => host.host).slice(0, 80) },
     entities, relationships: live.slice(0, 120).flatMap(host => host.addresses.filter(address => !isPrivateAddress(address)).slice(0, 4).map(address => ({ sourceValue: host.host, targetValue: address, relationType: "resolves-to" }))),
   })];
   const takeovers = (await mapLimit(found.hosts.filter(host => host.cname), 6, assessTakeover)).filter(item => item !== null);
@@ -145,16 +170,19 @@ export async function exposedServices(target: ReconTarget, options: ReconOptions
     const related = await discoverHosts(target, options).then(found => found.hosts, () => []);
     for (const host of related) for (const address of host.addresses) hostsByAddress.set(address, Array.from(new Set([...(hostsByAddress.get(address) || []), host.host])));
   }
-  const addresses = Array.from(hostsByAddress.keys()).filter(address => !isPrivateAddress(address)).slice(0, budget(options, 8, 25, 60));
-  if (!addresses.length) return { findings: [], notices: ["No public address was available for exposure lookup."] };
-  let unavailable = 0;
+  // DNS answers rotate, so a fixed order keeps repeated runs comparable. InternetDB indexes IPv4 only.
+  const own = new Set(target.type === "ip" ? [target.normalized] : Array.from(hostsByAddress).filter(([, hosts]) => hosts.includes(hostOf(target))).map(([address]) => address));
+  const lookupable = Array.from(hostsByAddress.keys()).filter(address => !isPrivateAddress(address) && !address.includes(":")).sort((a, b) => Number(own.has(b)) - Number(own.has(a)) || a.localeCompare(b));
+  const addresses = lookupable.slice(0, budget(options, 8, 25, 60));
+  if (!addresses.length) return { findings: [], notices: ["No public IPv4 address was available for exposure lookup."] };
+  const unanswered = new Set<string>();
   const records = (await mapLimit(addresses, 4, async address => {
     const response = await fetch(`https://internetdb.shodan.io/${encodeURIComponent(address)}`, { headers: { "User-Agent": PUBLIC_AGENT }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
     if (response?.status === 404) return null;
-    if (!response?.ok) { unavailable += 1; return null; }
+    if (!response?.ok) { unanswered.add(address); return null; }
     return await response.json() as InternetDb;
   })).filter(item => item !== null);
-  const notices = unavailable ? [`InternetDB did not answer for ${plural(unavailable, "address", "addresses")}.`] : [];
+  const notices = unanswered.size ? [`InternetDB did not answer for ${plural(unanswered.size, "address", "addresses")}.`] : [];
   if (!records.length) return { findings: [], notices: [...notices, "InternetDB holds no indexed services for these addresses. This is not proof that none are exposed."] };
 
   const cves = Array.from(new Set(records.flatMap(record => record.vulns)));
@@ -177,8 +205,8 @@ export async function exposedServices(target: ReconTarget, options: ReconOptions
     moduleId: "exposed-services", category: "Threat Intelligence", title: "Internet-exposed services and vulnerability priority",
     summary: `Third-party scan data covers ${records.length} of ${plural(addresses.length, "address", "addresses")}, with ${plural(new Set(records.flatMap(record => record.ports)).size, "distinct open port")} and ${plural(cves.length, "associated CVE")}.${exploited.length ? ` ${exploited.length} appear in the CISA known-exploited catalogue.` : ""}${riskyServices.length ? ` Sensitive services: ${Array.from(new Set(riskyServices.map(item => `${item.service} (${item.port})`))).slice(0, 6).join(", ")}.` : ""}`,
     severity, confidence: cves.length ? 75 : 85, sourceUrl: `https://internetdb.shodan.io/${records[0].ip}`, evidenceQuality: cves.length ? "corroborated" : "direct", leadStatus: vulnerabilities.length ? "review" : "verified", sourceCount: 1 + Number(kev.size > 0) + Number(epss.size > 0),
-    limitations: ["ReconGPT sent no packets to these ports; data comes from Shodan InternetDB and can be weeks old.", "CVEs are inferred from version banners and ignore vendor backports.", "Shared or CDN addresses may describe another tenant."],
-    data: { addressesChecked: addresses.length, vulnerabilityCount: vulnerabilities.length, vulnerabilities: vulnerabilities.slice(0, 80), riskyServices: riskyServices.slice(0, 60), hosts: records.map(record => ({ ...record, vulns: record.vulns.length, targetHosts: (hostsByAddress.get(record.ip) || []).slice(0, 10) })) },
+    limitations: ["ReconGPT sent no packets to these ports; data comes from Shodan InternetDB and can be weeks old.", "CVEs are inferred from version banners and ignore vendor backports.", "Shared or CDN addresses may describe another tenant.", ...(lookupable.length > addresses.length ? [`${lookupable.length - addresses.length} further addresses were not looked up at this depth.`] : [])],
+    data: { addressesChecked: addresses.length, checkedAddresses: addresses.filter(address => !unanswered.has(address)), vulnerabilityCount: vulnerabilities.length, vulnerabilities: vulnerabilities.slice(0, 400), riskyServices: riskyServices.slice(0, 60), hosts: records.map(record => ({ ...record, vulns: record.vulns.length, targetHosts: (hostsByAddress.get(record.ip) || []).slice(0, 10) })) },
     entities: records.map(record => ({ type: "ip" as const, value: record.ip, confidence: 95, metadata: { ports: record.ports } })),
   })] };
 }

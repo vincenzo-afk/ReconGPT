@@ -8,6 +8,7 @@ import { isBlockedHost, isPrivateAddress, isPublicHost, readBounded, safeFetch }
 import { authorizedExposure } from "./deep/authorized";
 import { asnIntelligence, exposedServices, lookalikeIntelligence, mailSpoofing, subdomainIntelligence, tlsAudit, urlPatternMining } from "./deep/infrastructure";
 import { securityHeaderAudit, technologyVulnerabilities, webAssetAnalysis } from "./deep/web";
+import { faviconPivot, passiveDnsHistory } from "./deep/pivots";
 import type { ModuleDefinition, ModuleResult, ReconFinding, ReconOptions, ReconTarget, RiskLevel } from "./types";
 import { certificateTimeline, defensiveBrandLeads, emailDisclosureIntelligence, githubSupplyChain, historicalWebChange, networkOwnershipContext, publicAdvisoryPivots } from "./passiveExpansion";
 import { publicUsernamePresence } from "./usernamePresence";
@@ -617,6 +618,8 @@ export const MODULES: ModuleDefinition[] = [
   { id: "url-pattern-mining", label: "Archived URL Pattern Mining", category: "Historical", appliesTo: ["domain", "url"], execute: urlPatternMining },
   { id: "lookalike-domains", label: "Active Lookalike Domains", category: "Brand Intelligence", appliesTo: ["domain", "url"], execute: lookalikeIntelligence },
   { id: "asn-intelligence", label: "ASN Footprint", category: "IP Intelligence", appliesTo: ["asn"], execute: asnIntelligence },
+  { id: "passive-dns-history", label: "Passive DNS History", category: "Historical", appliesTo: ["domain", "url"], execute: passiveDnsHistory },
+  { id: "favicon-pivot", label: "Favicon Fingerprint", category: "Web Intelligence", appliesTo: ["domain", "url"], execute: faviconPivot },
   { id: "authorized-exposure", label: "Authorized Exposure Verification", category: "Web Intelligence", appliesTo: ["domain", "url"], execute: authorizedExposure },
 ];
 

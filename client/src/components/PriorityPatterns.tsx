@@ -1,18 +1,18 @@
-import Crosshair from "lucide-react/dist/esm/icons/crosshair";
+
 
 export type CorrelatedPattern = { id: string; title: string; severity: "low" | "medium" | "high" | "critical"; confidence: number; status: "confirmed" | "needs-validation"; rationale: string; nextStep: string; evidence: string[]; assets: string[] };
 export type Intelligence = { patterns: CorrelatedPattern[]; surface: { names: number; liveHosts: number; addresses: number; endpoints: number; technologies: number; cves: number; knownExploited: number } };
 
-const surfaceLabels: Array<[keyof Intelligence["surface"], string]> = [["names", "Names"], ["liveHosts", "Live hosts"], ["addresses", "Addresses"], ["endpoints", "Endpoints"], ["technologies", "Technologies"], ["cves", "CVEs"], ["knownExploited", "Known exploited"]];
+const surfaceLabels: Array<[keyof Intelligence["surface"], string, string]> = [["names", "Names", "subdomain-intelligence"], ["liveHosts", "Live hosts", "subdomain-intelligence"], ["addresses", "Addresses", "subdomain-intelligence"], ["endpoints", "Endpoints", "web-asset-analysis"], ["technologies", "Technologies", "technology-vulnerabilities"], ["cves", "CVEs", "exposed-services"], ["knownExploited", "Known exploited", "exposed-services"]];
 
-export function PriorityPatterns({ intelligence, titles, onOpenEvidence }: { intelligence?: Intelligence; titles: Map<string, string>; onOpenEvidence: (findingId: string) => void }) {
+export function PriorityPatterns({ intelligence, titles, unchecked, onOpenEvidence }: { unchecked?: Set<string>; intelligence?: Intelligence; titles: Map<string, string>; onOpenEvidence: (findingId: string) => void }) {
   if (!intelligence) return null;
   const { patterns, surface } = intelligence;
   return <section className="panel priority-panel" aria-label="Priority patterns">
-    <div className="panel-heading"><div><p className="eyebrow"><Crosshair size={13} /> CROSS-SOURCE ANALYSIS</p><h2>Priority patterns</h2></div><span>{patterns.length} {patterns.length === 1 ? "pattern" : "patterns"}</span></div>
-    <dl className="surface-strip">{surfaceLabels.map(([key, label]) => <div key={key} className={key === "knownExploited" && surface[key] > 0 ? "surface-alert" : ""}><dt>{label}</dt><dd>{surface[key].toLocaleString()}</dd></div>)}</dl>
+    <header className="panel-head"><div><h2>Priority patterns</h2><p className="muted">Combinations of findings that matter more together. {patterns.length} matched.</p></div></header>
+    <dl className="surface-strip">{surfaceLabels.map(([key, label, moduleId]) => <div key={key} className={key === "knownExploited" && surface[key] > 0 ? "surface-alert" : ""}><dt>{label}</dt>{unchecked?.has(moduleId) ? <dd className="unchecked">not checked</dd> : <dd>{surface[key].toLocaleString()}</dd>}</div>)}</dl>
     {patterns.length === 0 ? <p className="priority-empty">No combination of findings matched a risk pattern. Check source coverage before treating this as a clean result.</p> : <ol className="priority-list">{patterns.map(pattern => <li key={pattern.id}>
-      <span className={`severity severity-${pattern.severity}`}>{pattern.severity}</span>
+      <span className={`tag tag-${pattern.severity}`}>{pattern.severity}</span>
       <div>
         <h3>{pattern.title}</h3>
         <p className="priority-status">{pattern.status === "confirmed" ? "Confirmed by evidence" : "Needs validation"}, {pattern.confidence}% confidence</p>

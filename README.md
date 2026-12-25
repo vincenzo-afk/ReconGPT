@@ -3,7 +3,7 @@
 > **A public-evidence casefile for mapping an authorized attack surface without turning reconnaissance into an active scan.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-9fe8d6.svg)](./LICENSE)
-[![Collection](https://img.shields.io/badge/collection-51%20modules-9fe8d6.svg)](#module-catalogue)
+[![Collection](https://img.shields.io/badge/collection-53%20modules-9fe8d6.svg)](#module-catalogue)
 [![Transport](https://img.shields.io/badge/live%20updates-server--sent%20events-9fe8d6.svg)](#the-data-path)
 [![UI](https://img.shields.io/badge/interface-React%2019-9fe8d6.svg)](#technology-notes)
 
@@ -18,6 +18,7 @@
 - [Technology notes](#technology-notes)
 - [Getting started](#getting-started)
 - [Operating a case](#operating-a-case)
+- [Command line](#command-line)
 - [Module catalogue](#module-catalogue)
 - [Service interface](#service-interface)
 - [Project map](#project-map)
@@ -41,12 +42,12 @@ ReconGPT does not present a source snippet as proof. Findings carry evidence-qua
 
 | Surface                | What it is for                                                                     |
 | ---------------------- | ---------------------------------------------------------------------------------- |
-| Mission control        | Set authorized scope, research depth, and a target-aware collection plan.          |
-| Live telemetry         | Watch queued, started, completed, notice, and failed module events.                |
-| Evidence explorer      | Filter findings, open public-source links, and inspect raw detail and limitations. |
-| Entity graph           | Filter node types, expand a node, and review linked finding provenance.            |
-| History and delta view | Reopen preserved cases and compare finding families or risk-score movement.        |
-| Report desk            | Export JSON, Markdown, or a printable HTML casefile with coverage context.         |
+| Investigate            | Pick a target, a preset, and a depth, then watch findings arrive as sources answer. |
+| Findings               | Priority patterns, changes since the last run, searchable evidence, and your verdicts. |
+| Assets                 | One row per host with addresses, ports, CVEs, inferred role, and takeover status.  |
+| Graph                  | Zoom, search, follow connections, and investigate a host you find.                 |
+| History                | Reopen, compare, rerun, or permanently delete stored runs.                         |
+| Export                 | Markdown, print/PDF, CSV, host list, GEXF, STIX 2.1, and JSON.                      |
 
 ---
 
@@ -97,7 +98,7 @@ These labels are collection metadata, not a substitute for authorization, legal 
 | Server             | Express 4.21.2, tRPC 11.6.0, Zod 4.1.12, Server-Sent Events                         |
 | Persistence        | Drizzle ORM 0.44.5 with MySQL/TiDB through `mysql2` 3.15.0                          |
 | Collection helpers | Cheerio 1.2.0, `robots-parser` 3.0.1, `tldts` 7.4.10, `exifr` 7.1.3                 |
-| Presentation       | `react-markdown` 10.1.0 with `remark-gfm` 4.0.1, Lucide, and bespoke casefile CSS   |
+| Presentation       | `react-markdown` 10.1.0 with `remark-gfm` 4.0.1, Lucide, and bespoke station CSS    |
 | Verification       | Vitest 2.1.4, TypeScript compiler checks, Vite/esbuild production build             |
 
 Shodan, VirusTotal, AbuseIPDB, urlscan.io, and IPinfo are optional server-side providers. A missing key reduces source coverage; it does not expose a key or create a result.
@@ -163,8 +164,8 @@ pnpm dev
 
 ## <a name="operating-a-case"></a>Operating a case
 
-1. **Sign in** and open **Operations**. History, preferences, AI chat, image metadata inspection, and reports are scoped to the analyst.
-2. Enter an authorized target and, when useful, a concise scope note. Choose **Focused**, **Balanced**, or **Deep**. Depth changes bounded research budgets; it does not authorize active scanning.
+1. **Sign in** and open **Investigate**. History, preferences, AI chat, image metadata inspection, and reports are scoped to the analyst.
+2. Enter an authorized target and, when useful, a concise scope note. Pick a preset (**Everything**, **Attack surface**, **Web application**, **Vulnerabilities**, or **Mail and brand**) and a depth. Depth changes bounded research budgets. **Deep** also resolves up to 150 hostnames derived from ones already found; it does not authorize active scanning.
 3. Review **Settings** before launching. Module selection is stored per analyst and the collection grid updates for the target type.
 4. Confirm the authorization statements that apply. Email posture, user-provided image metadata, and community-control pathways have additional gates.
 5. Launch the case. Read the live stream for rate limits, source gaps, and failed sources; an empty source is not proof of absence.
@@ -172,11 +173,31 @@ pnpm dev
 
 The report formats preserve executive assessment, findings, an evidence-quality ledger, source-health/release-signal notes, source coverage, limitations, privacy labels, and degraded-persistence warnings when they apply.
 
+Findings you dismiss or mark reviewed are remembered per target in that browser, so they stay dismissed on the next run. Press `Ctrl K` to jump to a view, run, or host, and `/` to enter a new target.
+
+---
+
+## <a name="command-line"></a>Command line
+
+The same collectors run from a terminal without a database, an account, or an AI provider.
+
+```bash
+pnpm recon example.com --preset surface
+pnpm recon example.com --format hosts | sort
+pnpm recon example.com --format json --out baseline.json
+pnpm recon example.com --baseline baseline.json --fail-on-change
+pnpm recon --help
+```
+
+Formats are `summary`, `json`, `md`, `csv`, `assets`, `hosts`, `gexf`, and `stix`. The exit code is `0` when the run finishes, `1` on an error, and `2` when `--fail-on <severity>` or `--fail-on-change` matches, so a scheduled job or CI pipeline can watch a target. The app itself does not schedule runs.
+
+A comparison only reports what both runs could see. If a source failed, or different addresses were looked up, that source is listed as not compared instead of its records being reported as fixed.
+
 ---
 
 ## <a name="module-catalogue"></a>Module catalogue
 
-The registry contains **51 modules**: 50 passive collectors and one direct check that is off by default. Selectors are target-aware: a phone module will not run for a domain. The optional-provider label means a server-side key is required.
+The registry contains **53 modules**: 52 passive collectors and one direct check that is off by default. Selectors are target-aware: a phone module will not run for a domain. The optional-provider label means a server-side key is required.
 
 <details>
 <summary><strong>Open the complete collection catalogue</strong></summary>
@@ -223,7 +244,7 @@ The registry contains **51 modules**: 50 passive collectors and one direct check
 | `corporate-research`           | Corporate Pivots                | Corporate              | Organization                     | Public corporate research pivots.                                                   |
 | `phone-research`               | Phone Research Pivots           | Identity               | Phone                            | Public research pivots, not subscriber or carrier lookup.                           |
 | `asn-research`                 | ASN Research Pivots             | IP intelligence        | ASN                              | Autonomous-system research pivots.                                                  |
-| `subdomain-intelligence`       | Subdomain Surface & Takeover    | Domain                 | Domain, URL                      | Merges four sources, resolves hosts, infers roles, and finds dangling CNAMEs.       |
+| `subdomain-intelligence`       | Subdomain Surface & Takeover    | Domain                 | Domain, URL                      | Merges seven sources, resolves hosts, infers roles, and finds dangling CNAMEs.       |
 | `exposed-services`             | Exposed Services & KEV          | Threat intelligence    | Domain, URL, IP                  | Shodan InternetDB (no key) ranked by CISA KEV and EPSS.                             |
 | `web-asset-analysis`           | Client Code Pattern Mining      | Web intelligence       | Domain, URL                      | Redacted credentials, endpoints, buckets, and source maps in public scripts.        |
 | `technology-vulnerabilities`   | Technology & Known Vulnerabilities | Infrastructure         | Domain, URL                      | Versioned fingerprints matched to OSV advisories.                                   |
@@ -233,6 +254,8 @@ The registry contains **51 modules**: 50 passive collectors and one direct check
 | `url-pattern-mining`           | Archived URL Pattern Mining     | Historical             | Domain, URL                      | Groups up to 12,000 archived URLs by risk pattern.                                  |
 | `lookalike-domains`            | Active Lookalike Domains        | Brand intelligence     | Domain, URL                      | Resolves generated lookalikes in DNS; never visits them.                            |
 | `asn-intelligence`             | ASN Footprint                   | IP intelligence        | ASN                              | Announced prefixes and neighbours from RIPEstat.                                    |
+| `passive-dns-history`          | Passive DNS History             | Historical             | Domain, URL                      | Former addresses, and origin servers a CDN no longer hides. Never contacts them.    |
+| `favicon-pivot`                | Favicon Fingerprint             | Web intelligence       | Domain, URL                      | Icon hash with ready-made Shodan and FOFA searches.                                 |
 | `authorized-exposure`          | Authorized Exposure Verification | Web intelligence       | Domain, URL                      | **Active.** Off by default; see special handling paths.                             |
 
 </details>
@@ -258,7 +281,8 @@ ReconGPT’s first-class interface is the signed-in workspace. tRPC handles acco
 | --------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/recon/stream`                             | Authenticated | Launches a recon stream from `target`, `context`, `dorkIntensity`, `modules`, and consent flags. Emits JSON in SSE `data:` frames. |
 | `recon.modules`                                     | Public        | Lists module metadata, target applicability, and provider-key requirements.                                                        |
-| `recon.list`, `recon.get`, `recon.compare`          | Authenticated | Lists, retrieves, and compares a user’s stored runs.                                                                               |
+| `recon.list`, `recon.get`, `recon.compare`, `recon.changes` | Authenticated | Lists and retrieves a user’s stored runs, compares two, or compares one with the previous run of the same target. |
+| `recon.remove`                                      | Authenticated | Permanently deletes one of the user’s runs and everything collected for it.                                                        |
 | `settings.get`, `settings.save`                     | Authenticated | Reads and persists module choices, research depth, and preferred model.                                                            |
 | `settings.saveCommunity`, `settings.purgeCommunity` | Administrator | Maintains selected-scope community settings and audit history.                                                                     |
 | `ai.chat`                                           | Authenticated | Runs the evidence-first analyst assistant with a bounded message history.                                                          |
@@ -274,17 +298,20 @@ Stream consumers must already satisfy the application session. Treat the stream 
 ReconGPT/
 ├── client/
 │   └── src/
-│       ├── pages/Home.tsx              # Mission-control casefile
-│       ├── pages/casefile.css          # Graphite/mint visual system
-│       ├── components/ReconGraph.tsx   # Filterable, inspectable entity graph
-│       └── lib/reportExport.ts         # JSON, Markdown, printable HTML reports
+│       ├── pages/Home.tsx              # Shell, routing, and run state
+│       ├── recon/                      # Investigate, findings, assets, history, settings views
+│       ├── components/ReconGraph.tsx   # Zoomable, searchable entity graph
+│       └── lib/reportExport.ts         # Markdown and printable HTML reports
+├── shared/recon/                       # Presets, asset inventory, run diff, data exports
 ├── server/
+│   ├── cli.ts                          # Command-line entry point
 │   ├── _core/                          # Runtime, OAuth, tRPC, Vite integration
 │   ├── recon/
 │   │   ├── deep/                       # Pattern engine, deep analysis, correlation
 │   │   ├── net.ts, dns.ts              # Private-network guard and DNS with HTTPS fallback
 │   │   ├── modules.ts                  # Passive collector registry and source safeguards
-│   │   ├── service.ts                  # Orchestration, normalization, grounded summary
+│   │   ├── collect.ts                  # Module orchestration, scoring, entity graph
+│   │   ├── service.ts                  # Persistence and grounded summary
 │   │   ├── routes.ts                   # Authenticated SSE recon endpoint
 │   │   ├── identitySafety.ts           # Consent, retention, redaction, community guards
 │   │   ├── usernamePresence.ts         # Bounded 100+ platform presence catalogue
@@ -303,9 +330,9 @@ ReconGPT/
 
 ## <a name="what-is-shipped"></a>What is shipped
 
-The current release includes a casefile interface, 51 target-aware modules, cross-source priority patterns, authenticated live streaming, source coverage and health ledgers, evidence-quality normalization, constrained AI analysis, preserved history, entity relationships, a filterable graph, three report formats, module preferences, consent-led identity collection, and administrator-only community-control configuration.
+The current release includes a casefile interface, 53 target-aware modules, cross-source priority patterns, authenticated live streaming, source coverage and health ledgers, evidence-quality normalization, constrained AI analysis, preserved history, entity relationships, an asset inventory, a navigable graph, run-to-run change tracking, eight export formats, a command-line runner, module preferences, consent-led identity collection, and administrator-only community-control configuration.
 
-It also has deliberate boundaries. Apart from the opt-in exposure check, it contacts a target only through ordinary page, DNS, and TLS requests. ReconGPT does not perform port scanning, credential attacks, exploitation, social engineering, direct dark-web access, message collection, or hidden identity resolution. Public sources can be incomplete, stale, rate-limited, or unavailable; the coverage ledger keeps those gaps visible.
+It also has deliberate boundaries. Apart from the opt-in exposure check, it contacts a target only through ordinary page, DNS, and TLS requests. Discovery sends the target’s name to third-party indexes such as crt.sh, urlscan.io, and mnemonic. ReconGPT does not perform port scanning, credential attacks, exploitation, social engineering, direct dark-web access, message collection, or hidden identity resolution. Public sources can be incomplete, stale, rate-limited, or unavailable; the coverage ledger keeps those gaps visible.
 
 There is no separate committed roadmap document. Changes should be proposed through GitHub issues and preserve the passive, evidence-first operating model.
 

@@ -2,6 +2,9 @@ import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { TRPCError } from "@trpc/server";
+import { diffRuns } from "@shared/recon/diff";
+import type { SharedResult } from "@shared/recon/types";
 import { z } from "zod";
 import * as db from "./db";
 import { MODULES } from "./recon/modules";
@@ -20,6 +23,14 @@ async function saveCommunityControls(userId: number, config: ReturnType<typeof p
     communityControlsJson: JSON.stringify(config),
   });
   return config;
+}
+
+const runIdSchema = z.string().min(5).max(32);
+type StoredRun = NonNullable<Awaited<ReturnType<typeof db.getReconRunForUser>>>;
+function compareRuns(older: StoredRun, newer: StoredRun) {
+  const result = (run: StoredRun) => ({ ...(JSON.parse(run.resultsJson || "{}") as SharedResult), risk: { score: run.riskScore, level: run.riskLevel } });
+  const meta = (run: StoredRun) => ({ id: run.id, target: run.target, startedAt: run.startedAt });
+  return { older: meta(older), newer: meta(newer), ...diffRuns(result(older), result(newer)) };
 }
 
 export const appRouter = router({
@@ -45,12 +56,19 @@ export const appRouter = router({
       const events = await db.getReconEventsForRun(run.id);
       return { ...run, events, results: run.resultsJson ? JSON.parse(run.resultsJson) : null };
     }),
-    compare: protectedProcedure.input(z.object({ olderRunId: z.string().min(5).max(32), newerRunId: z.string().min(5).max(32) })).query(async ({ ctx, input }) => {
+    compare: protectedProcedure.input(z.object({ olderRunId: runIdSchema, newerRunId: runIdSchema })).query(async ({ ctx, input }) => {
       const [older, newer] = await Promise.all([db.getReconRunForUser(ctx.user.id, input.olderRunId), db.getReconRunForUser(ctx.user.id, input.newerRunId)]);
-      if (!older || !newer) return null;
-      const oldFindings = new Map<string, unknown>((JSON.parse(older.resultsJson || "{}")?.findings || []).map((finding: { title: string }) => [finding.title, finding]));
-      const newFindings = new Map<string, unknown>((JSON.parse(newer.resultsJson || "{}")?.findings || []).map((finding: { title: string }) => [finding.title, finding]));
-      return { older, newer, added: Array.from(newFindings.keys()).filter(key => !oldFindings.has(key)), removed: Array.from(oldFindings.keys()).filter(key => !newFindings.has(key)), scoreChange: newer.riskScore - older.riskScore };
+      return older && newer ? compareRuns(older, newer) : null;
+    }),
+    /** What changed since the previous completed run of the same target. */
+    changes: protectedProcedure.input(z.object({ runId: runIdSchema })).query(async ({ ctx, input }) => {
+      const newer = await db.getReconRunForUser(ctx.user.id, input.runId);
+      const older = newer && await db.getPreviousReconRun(newer);
+      return older ? compareRuns(older, newer) : null;
+    }),
+    remove: protectedProcedure.input(z.object({ runId: runIdSchema })).mutation(async ({ ctx, input }) => {
+      if (!await db.deleteReconRun(ctx.user.id, input.runId)) throw new TRPCError({ code: "NOT_FOUND", message: "That run does not exist or is not yours." });
+      return { success: true } as const;
     }),
   }),
   settings: router({

@@ -54,8 +54,8 @@ export async function isPublicHost(hostname: string) {
   return addresses.length > 0 && addresses.every(address => !isPrivateAddress(address));
 }
 
-export async function readBounded(response: Response, maxBytes: number) {
-  if (!response.body) return "";
+export async function readBytes(response: Response, maxBytes: number) {
+  if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -67,8 +67,10 @@ export async function readBounded(response: Response, maxBytes: number) {
     total += chunk.byteLength;
   }
   reader.cancel().catch(() => undefined);
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
 }
+
+export const readBounded = async (response: Response, maxBytes: number) => new TextDecoder().decode(await readBytes(response, maxBytes));
 
 export const PUBLIC_AGENT = "ReconGPT/3.0 (authorized-public-research)";
 
