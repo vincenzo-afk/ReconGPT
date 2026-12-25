@@ -13,3 +13,10 @@ describe("MarkdownContent", () => {
     expect(html).not.toContain("<script>");
   });
 });
+
+describe("evidence citations", () => {
+  it("turns references into buttons only where a handler exists", () => {
+    expect(renderToStaticMarkup(<MarkdownContent content="Fix it [F3]." onCite={() => {}} />)).toContain('aria-label="Open evidence F3"');
+    expect(renderToStaticMarkup(<MarkdownContent content="Fix it [F3]." />)).not.toContain("<button");
+  });
+});

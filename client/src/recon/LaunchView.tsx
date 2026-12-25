@@ -1,8 +1,7 @@
-import { useState, type RefObject } from "react";
+import type { RefObject } from "react";
 import Play from "lucide-react/dist/esm/icons/play";
 import { toast } from "sonner";
 import { modulesForPreset, PRESETS } from "@shared/recon/presets";
-import { AIChatBox, type Message } from "@/components/AIChatBox";
 import { trpc } from "@/lib/trpc";
 import { count, runState } from "./model";
 import type { LiveRun } from "./useReconRun";
@@ -34,9 +33,7 @@ type Props = { form: LaunchForm; depth: Depth; onChange: (patch: Partial<LaunchF
 
 export function LaunchView({ form, depth, onChange, onLaunch, enabledModules, live, signedIn, inputRef, onOpenRun, onOpenFindings }: Props) {
   const running = live?.status === "running";
-  const [messages, setMessages] = useState<Message[]>([]);
   const history = trpc.recon.list.useQuery(undefined, { enabled: signedIn });
-  const chat = trpc.ai.chat.useMutation();
   const media = trpc.media.inspectMetadata.useMutation({ onSuccess: () => toast.success("Metadata read. The image was not stored."), onError: error => toast.error(error.message) });
   const inspect = (file: File | undefined) => {
     if (!file) return;
@@ -44,12 +41,6 @@ export function LaunchView({ form, depth, onChange, onLaunch, enabledModules, li
     const reader = new FileReader();
     reader.onload = () => media.mutate({ filename: file.name, mime: file.type as "image/jpeg", bytesBase64: String(reader.result || "").split(",")[1] || "", mediaAuthorizationConfirmed: true });
     reader.readAsDataURL(file);
-  };
-  const ask = (content: string) => {
-    const next: Message[] = [...messages, { role: "user", content }];
-    setMessages(next);
-    // The endpoint takes the last ten turns of up to 3,000 characters.
-    chat.mutate({ messages: next.slice(-10).map(item => ({ role: item.role === "assistant" ? "assistant" as const : "user" as const, content: item.content.slice(0, 3000) })) }, { onSuccess: reply => setMessages(previous => [...previous, { role: "assistant", content: reply.content }]), onError: error => toast.error(`The analyst could not answer: ${error.message}`) });
   };
   const preset = PRESETS.find(item => item.id === form.preset) || PRESETS[0];
   const recent = (history.data || []).filter(run => runState(run) === "completed").slice(0, 6);
@@ -66,10 +57,9 @@ export function LaunchView({ form, depth, onChange, onLaunch, enabledModules, li
       </form>
     </section>
     {live ? <RunProgress live={live} onOpenFindings={onOpenFindings} /> : null}
-    {recent.length && !running ? <section className="panel"><header className="panel-head"><h2>Recent runs</h2></header><ul className="run-list">{recent.map(run => <li key={run.id}><button type="button" className="run-open" onClick={() => onOpenRun(run.id)}><strong>{run.target}</strong><span>{new Date(run.startedAt).toLocaleString()}</span></button><span className={`tag tag-${run.riskLevel}`}>{run.riskScore}/100</span></li>)}</ul></section> : null}
   </div>
   <div className="stack">
-    <section className="panel"><header className="panel-head"><div><h2>Ask the analyst</h2><p className="muted">Plan research or talk through a finding.</p></div></header>{signedIn ? <AIChatBox messages={messages} onSendMessage={ask} isLoading={chat.isPending} height="340px" className="chat" placeholder="Ask a question" emptyStateMessage="Paste a finding or ask how to approach a target." suggestedPrompts={["How should I map a company's attack surface?", "How do I validate a finding before escalating?"]} /> : <p className="muted">Sign in to use the analyst.</p>}</section>
+    {recent.length ? <section className="panel"><header className="panel-head"><h2>Recent runs</h2></header><ul className="run-list">{recent.map(run => <li key={run.id}><button type="button" className="run-open" onClick={() => onOpenRun(run.id)}><strong>{run.target}</strong><span>{new Date(run.startedAt).toLocaleString()}</span></button><span className={`tag tag-${run.riskLevel}`}>{run.riskScore}/100</span></li>)}</ul></section> : null}
     <details className="panel"><summary><h2>Image metadata</h2><span className="muted">Read EXIF from a photo you may inspect</span></summary>
       <label className="check"><input type="checkbox" checked={form.consent.mediaAuthorizationConfirmed} onChange={event => onChange({ consent: { ...form.consent, mediaAuthorizationConfirmed: event.target.checked } })} /> {CONSENTS[2][1]}</label>
       <input type="file" aria-label="Image to inspect" accept="image/jpeg,image/png,image/webp,image/tiff" disabled={!signedIn || !form.consent.mediaAuthorizationConfirmed || media.isPending} onChange={event => inspect(event.target.files?.[0])} />

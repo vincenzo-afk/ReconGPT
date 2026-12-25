@@ -131,6 +131,9 @@ OWNER_OPEN_ID=OPTIONAL_OWNER_OPEN_ID
 BUILT_IN_FORGE_API_URL=OPTIONAL_PLATFORM_FORGE_URL
 BUILT_IN_FORGE_API_KEY=OPTIONAL_PLATFORM_FORGE_KEY
 EXTERNAL_LLM_API_KEY=OPTIONAL_SERVER_SIDE_ANALYSIS_KEY
+# Or your own OpenAI-compatible endpoint, for example a local Ollama
+EXTERNAL_LLM_BASE_URL=http://localhost:11434/v1
+EXTERNAL_LLM_MODEL=YOUR_MODEL_NAME
 
 # Optional passive-provider modules
 SHODAN_API_KEY=OPTIONAL_SHODAN_KEY
@@ -158,9 +161,19 @@ pnpm dev
 | `OWNER_OPEN_ID`                                                                                  |                        No | Gives the configured owner the application admin role at sign-in. |
 | `BUILT_IN_FORGE_API_URL`, `BUILT_IN_FORGE_API_KEY`                                               |        Platform-dependent | Server-side platform-service connection.                          |
 | `EXTERNAL_LLM_API_KEY`                                                                           |                        No | Server-side alternative analysis credential.                      |
+| `EXTERNAL_LLM_BASE_URL`, `EXTERNAL_LLM_MODEL`                                                    |                        No | OpenAI-compatible endpoint for the analyst. When set, the key above is sent only there. |
 | `SHODAN_API_KEY`, `VIRUSTOTAL_API_KEY`, `ABUSEIPDB_API_KEY`, `URLSCAN_API_KEY`, `IPINFO_API_KEY` |                        No | Enables the matching passive provider.                            |
 
 ---
+
+## The analyst
+
+Open a run and choose **Analyst**, or select **Ask the analyst** on a finding.
+
+- Answers come from that run's stored evidence. The model can search findings, read one in full, list assets, and compare the previous run. These lookups cannot reach the network or another user's runs.
+- References such as `F3` open the finding they cite. Citations to findings that do not exist are removed, and any CVE, IPv4 address, or hostname under the target domain that the run never contained is flagged under the answer. This catches invented identifiers, not every wrong conclusion.
+- Without an AI provider, or when one fails, the analyst answers from the evidence by fixed rules and says so.
+- With a provider, the relevant evidence is sent to it. To keep evidence on your own machine, point `EXTERNAL_LLM_BASE_URL` at a local model.
 
 ## <a name="operating-a-case"></a>Operating a case
 

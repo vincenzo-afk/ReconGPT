@@ -30,6 +30,7 @@ export type Message = {
   content: MessageContent | MessageContent[];
   name?: string;
   tool_call_id?: string;
+  tool_calls?: ToolCall[];
 };
 
 export type Tool = {
@@ -153,6 +154,11 @@ const normalizeMessage = (message: Message) => {
       tool_call_id,
       content,
     };
+  }
+
+  // Tool results are only valid after the assistant turn that requested them.
+  if (message.tool_calls?.length) {
+    return { role, name, content: message.content || null, tool_calls: message.tool_calls };
   }
 
   const contentParts = ensureArray(message.content).map(normalizeContentPart);

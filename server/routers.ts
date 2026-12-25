@@ -9,7 +9,8 @@ import { z } from "zod";
 import * as db from "./db";
 import { MODULES } from "./recon/modules";
 import { parseEnabledModules, serializeEnabledModules } from "./recon/modulePreferences";
-import { completeAnalysis, providerStatus } from "./recon/service";
+import { answerQuestion } from "./recon/analyst";
+import { providerStatus } from "./recon/service";
 import { extractProvidedImageMetadata } from "./recon/mediaMetadata";
 import { defaultCommunityControls, normalizeCommunityScopes, parseCommunityControls, recordCommunityAudit } from "./recon/identitySafety";
 
@@ -27,10 +28,10 @@ async function saveCommunityControls(userId: number, config: ReturnType<typeof p
 
 const runIdSchema = z.string().min(5).max(32);
 type StoredRun = NonNullable<Awaited<ReturnType<typeof db.getReconRunForUser>>>;
+const parseResult = (run: StoredRun): SharedResult => ({ ...(JSON.parse(run.resultsJson || "{}") as SharedResult), risk: { score: run.riskScore, level: run.riskLevel } });
 function compareRuns(older: StoredRun, newer: StoredRun) {
-  const result = (run: StoredRun) => ({ ...(JSON.parse(run.resultsJson || "{}") as SharedResult), risk: { score: run.riskScore, level: run.riskLevel } });
   const meta = (run: StoredRun) => ({ id: run.id, target: run.target, startedAt: run.startedAt });
-  return { older: meta(older), newer: meta(newer), ...diffRuns(result(older), result(newer)) };
+  return { older: meta(older), newer: meta(newer), ...diffRuns(parseResult(older), parseResult(newer)) };
 }
 
 export const appRouter = router({
@@ -96,10 +97,13 @@ export const appRouter = router({
     }),
   }),
   ai: router({
-    chat: protectedProcedure.input(z.object({ messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(3000) })).min(1).max(10) })).mutation(async ({ ctx, input }) => {
+    /** Answers from one stored run when runId is given. The run must belong to the caller. */
+    chat: protectedProcedure.input(z.object({ runId: runIdSchema.optional(), messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(6000) })).min(1).max(12) }).refine(value => value.messages[value.messages.length - 1].role === "user", "The last message must be a question.")).mutation(async ({ ctx, input }) => {
       const settings = await db.getAnalystSettings(ctx.user.id);
-      const content = await completeAnalysis([{ role: "system", content: "You are ReconGPT, an evidence-first OSINT analysis assistant. Help analysts plan legal, passive public-information research, interpret confirmed ReconGPT findings, and propose safe follow-ups. Never claim unverified facts and do not provide intrusive scanning, exploitation, credential attacks, or social-engineering instructions." }, ...input.messages], settings?.preferredModel || "built-in");
-      return { content };
+      const stored = input.runId ? await db.getReconRunForUser(ctx.user.id, input.runId) : null;
+      if (input.runId && !stored?.resultsJson) throw new TRPCError({ code: "NOT_FOUND", message: "That run has no saved evidence to answer from." });
+      const earlier = stored ? await db.getPreviousReconRun(stored) : null;
+      return answerQuestion({ messages: input.messages, run: stored ? parseResult(stored) : null, previous: earlier ? parseResult(earlier) : null, preferredModel: settings?.preferredModel || "built-in" });
     }),
   }),
   media: router({

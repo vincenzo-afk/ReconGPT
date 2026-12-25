@@ -1,14 +1,15 @@
 import { nanoid } from "nanoid";
-import { invokeLLM } from "../_core/llm";
 import { ENV } from "../_core/env";
 import * as db from "../db";
 import { calculateRisk, collect, graphFor, normalizeEvidenceMetadata } from "./collect";
+import { compactValue } from "./compact";
 import type { Intelligence } from "./deep/correlation";
+import { completeAnalysis, resolveProvider } from "./model";
 import { modulesFor } from "./modules";
 import { parseTarget } from "./target";
 import type { ModuleCoverage, ReconFinding, ReconOptions, StreamEvent } from "./types";
 
-export { calculateRisk, graphFor, normalizeEvidenceMetadata };
+export { calculateRisk, compactValue, graphFor, normalizeEvidenceMetadata };
 
 function safeSummary(target: string, findings: ReconFinding[], score: number, intelligence?: Intelligence) {
   const top = intelligence?.patterns[0];
@@ -25,29 +26,6 @@ export function groundedAnalysis(draft: string, target: string, findings: ReconF
   return `${draft.trim()}\n\n## Direct evidence\n${directEvidence}\n\n## Cautious interpretation\n${interpretation}\n\n## Unavailable or incomplete sources\n${unavailable}\n${noResult}\n\n## Evidence limitations\nResults are passive, point-in-time public-source observations. They may be incomplete, stale, rate-limited, scoped differently by a provider, or unrelated to the authorized asset. Independently verify ownership and authorization before acting.`;
 }
 
-type AnalystMessage = { role: "system" | "user" | "assistant"; content: string };
-
-export async function completeAnalysis(messages: AnalystMessage[], preferredModel = "built-in") {
-  const parts = preferredModel.split(":");
-  const wantsExternal = parts[0] === "external" && (parts[1] === "openai" || parts[1] === "groq");
-  if (wantsExternal && ENV.externalLlmApiKey) {
-    const provider = parts[1];
-    const model = parts.slice(2).join(":") || (provider === "groq" ? "llama-3.3-70b-versatile" : "gpt-4o-mini");
-    const endpoint = provider === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions";
-    const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${ENV.externalLlmApiKey}` }, body: JSON.stringify({ model, messages, temperature: 0.2 }), signal: AbortSignal.timeout(30_000) });
-    if (!response.ok) throw new Error(`Optional ${provider} analyst provider returned ${response.status}.`);
-    const payload = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
-    const content = payload.choices?.[0]?.message?.content;
-    if (content?.trim()) return content.trim();
-    throw new Error("Optional analyst provider returned no content.");
-  }
-  const builtInModel = preferredModel.startsWith("built-in:") ? preferredModel.slice("built-in:".length) : undefined;
-  const response = await invokeLLM({ model: builtInModel, messages });
-  const content = response.choices?.[0]?.message?.content;
-  if (typeof content !== "string" || !content.trim()) throw new Error("Built-in analyst provider returned no content.");
-  return content.trim();
-}
-
 async function aiSummary(target: string, findings: ReconFinding[], score: number, coverage: ModuleCoverage[], intelligence: Intelligence, preferredModel = "built-in") {
   const rank = { low: 0, medium: 1, high: 2, critical: 3 };
   const compact = [...findings].sort((left, right) => rank[right.severity] - rank[left.severity]).slice(0, 40).map(item => ({ moduleId: item.moduleId, category: item.category, title: item.title, severity: item.severity, confidence: item.confidence, evidenceQuality: item.evidenceQuality, leadStatus: item.leadStatus, sourceCount: item.sourceCount, collectedAt: item.collectedAt, limitations: item.limitations, summary: item.summary, sourceUrl: item.sourceUrl, data: compactValue(item.data) }));
@@ -61,24 +39,6 @@ async function aiSummary(target: string, findings: ReconFinding[], score: number
     draft = safeSummary(target, findings, score, intelligence);
   }
   return groundedAnalysis(draft, target, findings, coverage, score);
-}
-
-/** Inventories that exports and run comparison need whole. */
-const LONG_LISTS = new Set(["hosts", "vulnerabilities"]);
-
-export function compactValue(value: unknown, depth = 0, keepInventories = false, limit = 80): unknown {
-  if (typeof value === "string") return value.length > 4_000 ? `${value.slice(0, 4_000)}… [truncated ${value.length - 4_000} characters]` : value;
-  if (value === null || typeof value !== "object") return value;
-  if (depth >= 6) return "[nested evidence truncated]";
-  if (Array.isArray(value)) {
-    const items = value.slice(0, limit).map(item => compactValue(item, depth + 1, keepInventories));
-    return value.length > limit ? [...items, `[${value.length - limit} additional item(s) omitted]`] : items;
-  }
-  const entries = Object.entries(value as Record<string, unknown>);
-  const keyLimit = 60;
-  const compacted = Object.fromEntries(entries.slice(0, keyLimit).map(([key, item]) => [key, compactValue(item, depth + 1, keepInventories, keepInventories && LONG_LISTS.has(key) ? 500 : 80)])) as Record<string, unknown>;
-  if (entries.length > keyLimit) compacted._truncatedKeys = `${entries.length - keyLimit} additional key(s) omitted`;
-  return compacted;
 }
 
 export function compactFinding(finding: ReconFinding): ReconFinding {
@@ -131,6 +91,6 @@ export async function executeRecon({ userId, rawTarget, context, options, emit }
 
 export function providerStatus() {
   return {
-    shodan: Boolean(ENV.shodanApiKey), virustotal: Boolean(ENV.virustotalApiKey), abuseipdb: Boolean(ENV.abuseIpdbApiKey), urlscan: Boolean(ENV.urlscanApiKey), ipinfo: Boolean(ENV.ipinfoToken), externalLlm: Boolean(ENV.externalLlmApiKey), builtInAnalysis: true, activeChecks: ENV.activeChecksEnabled,
+    shodan: Boolean(ENV.shodanApiKey), virustotal: Boolean(ENV.virustotalApiKey), abuseipdb: Boolean(ENV.abuseIpdbApiKey), urlscan: Boolean(ENV.urlscanApiKey), ipinfo: Boolean(ENV.ipinfoToken), externalLlm: Boolean(ENV.externalLlmApiKey) && !ENV.externalLlmBaseUrl, customLlm: Boolean(ENV.externalLlmBaseUrl && ENV.externalLlmModel), builtInAnalysis: Boolean(ENV.forgeApiKey), aiAvailable: resolveProvider() !== null, activeChecks: ENV.activeChecksEnabled,
   };
 }

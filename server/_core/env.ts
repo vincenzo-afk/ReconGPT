@@ -14,4 +14,7 @@ export const ENV = {
   ipinfoToken: process.env.IPINFO_API_KEY ?? process.env.IPINFO_TOKEN ?? "",
   activeChecksEnabled: process.env.ACTIVE_CHECKS_ENABLED === "true",
   externalLlmApiKey: process.env.EXTERNAL_LLM_API_KEY ?? "",
+  /** OpenAI-compatible base URL, for example http://localhost:11434/v1 for Ollama. */
+  externalLlmBaseUrl: process.env.EXTERNAL_LLM_BASE_URL ?? "",
+  externalLlmModel: process.env.EXTERNAL_LLM_MODEL ?? "",
 } as const;

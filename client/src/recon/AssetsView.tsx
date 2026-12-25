@@ -33,10 +33,10 @@ export function AssetsView({ result, onPivot }: { result: ReconResult | null; on
     <div className="table-scroll"><table className="data-table assets-table"><thead><tr><th scope="col">Host</th><th scope="col">Addresses</th><th scope="col">Ports</th><th scope="col">CVEs</th><th scope="col">Role</th><th scope="col">Seen by</th><th><span className="sr-only">Actions</span></th></tr></thead>
       <tbody>{visible.slice(0, limit).map(row => <tr key={row.host}>
         <th scope="row"><code>{row.host}</code>{row.takeover ? <span className="tag tag-high">Possible takeover</span> : null}{row.cname ? <small>alias of {row.cname}</small> : null}</th>
-        <td>{row.addresses.length ? row.addresses.slice(0, 3).join(", ") : <span className="muted">does not resolve</span>}{row.addresses.length > 3 ? ` +${row.addresses.length - 3}` : ""}</td>
-        <td>{row.ports.join(", ")}</td>
-        <td>{row.exploited ? <span className="tag tag-critical">{row.exploited} exploited</span> : null}{row.cves.length ? <span title={row.cves.join(", ")}>{row.cves.length}</span> : null}</td>
-        <td>{row.roles.join(", ")}</td><td title={row.sources.join(", ")}>{count(row.sources.length, "source")}</td>
+        <td data-label="Addresses">{row.addresses.length ? row.addresses.slice(0, 3).join(", ") : <span className="muted">does not resolve</span>}{row.addresses.length > 3 ? ` +${row.addresses.length - 3}` : ""}</td>
+        <td data-label="Ports">{row.ports.join(", ")}</td>
+        <td data-label="CVEs">{row.cves.length ? <span>{row.exploited ? <span className="tag tag-critical">{row.exploited} exploited</span> : null}<span title={row.cves.join(", ")}>{row.cves.length}</span></span> : null}</td>
+        <td data-label="Role">{row.roles.join(", ")}</td><td data-label="Seen by" title={row.sources.join(", ")}>{count(row.sources.length, "source")}</td>
         <td><button type="button" className="link-button" aria-label={`Investigate ${row.host}`} onClick={() => onPivot(row.host)}>Investigate</button></td>
       </tr>)}</tbody></table></div>
     {!visible.length ? <p className="empty-line">No asset matches.</p> : null}

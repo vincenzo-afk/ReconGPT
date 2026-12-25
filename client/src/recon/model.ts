@@ -14,7 +14,7 @@ export type ReconResult = {
   summary?: string; coverage?: ModuleCoverage[]; persistence?: { status: "saved" | "degraded"; warning?: string }; completedAt?: string;
 };
 
-export const VIEWS = ["investigate", "findings", "assets", "graph", "history", "settings"] as const;
+export const VIEWS = ["investigate", "findings", "assets", "graph", "analyst", "history", "settings"] as const;
 export type View = (typeof VIEWS)[number];
 export type Route = { view: View; runId: string | null };
 
@@ -24,6 +24,16 @@ export function parseRoute(hash: string): Route {
   return { view: VIEWS.includes(view as View) ? (view as View) : "investigate", runId: /^[\w-]{5,32}$/.test(runId || "") ? runId : null };
 }
 export const routeHash = ({ view, runId }: Route) => `#/${view}${runId ? `/${runId}` : ""}`;
+
+/** F1 is the first stored finding; the server numbers citations the same way. */
+export const findingRef = (result: ReconResult | null, id: string) => `F${(result?.findings || []).findIndex(item => item.id === id) + 1}`;
+export const findingByRef = (result: ReconResult | null, ref: string) => result?.findings?.[Number(ref.slice(1)) - 1];
+
+export function suggestedQuestions(result: ReconResult | null): string[] {
+  if (!result) return ["How should I map a company's attack surface?", "How do I validate a finding before escalating?"];
+  const worst = result.intelligence?.patterns[0];
+  return ["What should I fix first, and why?", "Which hosts carry the most risk?", "What changed since the previous run?", ...(worst ? [`How do I validate "${worst.title}"?`] : []), "What did this run fail to check?", "Summarize the risk for a non-technical owner."];
+}
 
 /** Infrastructure only: people are never offered as one-click pivots. */
 const PIVOT_TYPES = new Set(["domain", "subdomain", "ip", "asn", "url"]);

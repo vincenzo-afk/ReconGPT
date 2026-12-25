@@ -6,24 +6,25 @@ import { trpc } from "@/lib/trpc";
 import { releaseSignalList } from "@/lib/reportExport";
 import { ChangesPanel } from "./ChangesPanel";
 import { EvidenceData } from "./EvidenceData";
-import { count, type Finding, type ReconResult } from "./model";
+import { count, findingRef, type Finding, type ReconResult } from "./model";
 import { useTriage } from "./useTriage";
 
 const REVIEW = { verified: "Verified", review: "Needs review", unverified: "Unverified" } as const;
 
-function FindingCard({ finding, open, verdict, onToggle, onVerdict }: { finding: Finding; open: boolean; verdict?: string; onToggle: () => void; onVerdict: (verdict: "reviewed" | "dismissed" | null) => void }) {
+function FindingCard({ finding, reference, open, verdict, onToggle, onVerdict, onAsk }: { finding: Finding; reference: string; onAsk?: (question: string) => void; open: boolean; verdict?: string; onToggle: () => void; onVerdict: (verdict: "reviewed" | "dismissed" | null) => void }) {
   return <li id={`finding-${finding.id}`} className={`finding ${open ? "finding-open" : ""} ${verdict ? `finding-${verdict}` : ""}`}>
     <span className={`tag tag-${finding.severity}`}>{finding.severity}</span>
     <div className="finding-body">
       <button type="button" className="finding-toggle" aria-expanded={open} onClick={onToggle}><h3>{finding.title}</h3></button>
       <p>{finding.summary}</p>
-      <p className="finding-meta">{finding.category}, {finding.confidence}% confidence, {REVIEW[finding.leadStatus || "verified"].toLowerCase()}{verdict ? `, ${verdict} by you` : ""}</p>
+      <p className="finding-meta">{reference}, {finding.category}, {finding.confidence}% confidence, {REVIEW[finding.leadStatus || "verified"].toLowerCase()}{verdict ? `, ${verdict} by you` : ""}</p>
       {open ? <div className="finding-detail">
         <EvidenceData data={finding.data} />
         {finding.limitations?.length ? <p className="finding-limits"><strong>Limits:</strong> {finding.limitations.join(" ")}</p> : null}
         <p className="muted">{finding.evidenceQuality || "context"} evidence, {finding.dataSensitivity || "public"} data{finding.consentBasis ? `, basis: ${finding.consentBasis.replaceAll("-", " ")}` : ""}{finding.retentionClass ? `, ${finding.retentionClass} retention` : ""}{finding.collectedAt ? `, collected ${new Date(finding.collectedAt).toLocaleString()}` : ""}</p>
         <div className="finding-actions">
           {finding.sourceUrl ? <a className="button" href={finding.sourceUrl} target="_blank" rel="noreferrer">Open source</a> : null}
+          {onAsk ? <button type="button" className="button" onClick={() => onAsk(`Explain ${reference} (${finding.title}). What does it mean, how do I validate it, and how do I fix it?`)}>Ask the analyst</button> : null}
           <button type="button" className="button" aria-pressed={verdict === "reviewed"} onClick={() => onVerdict(verdict === "reviewed" ? null : "reviewed")}>{verdict === "reviewed" ? "Undo reviewed" : "Mark reviewed"}</button>
           <button type="button" className="button" aria-pressed={verdict === "dismissed"} onClick={() => onVerdict(verdict === "dismissed" ? null : "dismissed")}>{verdict === "dismissed" ? "Restore" : "Dismiss"}</button>
         </div>
@@ -47,7 +48,7 @@ function SourceReport({ result }: { result: ReconResult }) {
   </details>;
 }
 
-export function FindingsView({ result, runId, running }: { result: ReconResult | null; runId: string | null; running: boolean }) {
+export function FindingsView({ result, runId, running, focusId, onFocused, onAsk }: { result: ReconResult | null; runId: string | null; running: boolean; focusId?: string | null; onFocused?: () => void; onAsk?: (question: string) => void }) {
   const findings = useMemo(() => [...(result?.findings || [])].sort((a, b) => rankOf(b.severity) - rankOf(a.severity) || b.confidence - a.confidence), [result?.findings]);
   const titles = useMemo(() => new Map(findings.map(item => [item.id, item.title])), [findings]);
   // A zero only means something if the module that counts it ran.
@@ -60,6 +61,8 @@ export function FindingsView({ result, runId, running }: { result: ReconResult |
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   const { verdictOf, setVerdict } = useTriage(result?.target?.normalized);
   const changes = trpc.recon.changes.useQuery({ runId: runId || "invalid" }, { enabled: Boolean(runId && result?.completedAt && !running) });
+  const openEvidence = (id: string) => { setSeverity("all"); setCategory("all"); setQuery(""); setShowDismissed(true); setOpenId(id); setJumpTo(id); };
+  useEffect(() => { if (focusId) { openEvidence(focusId); onFocused?.(); } }, [focusId]);
   useEffect(() => { if (!jumpTo) return; document.getElementById(`finding-${jumpTo}`)?.scrollIntoView({ block: "start" }); setJumpTo(null); }, [jumpTo]);
   const searchable = useMemo(() => new Map(findings.map(item => [item.id, `${item.title} ${item.summary} ${item.moduleId} ${JSON.stringify(item.data)}`.toLowerCase()])), [findings]);
 
@@ -67,7 +70,6 @@ export function FindingsView({ result, runId, running }: { result: ReconResult |
   const needle = query.trim().toLowerCase();
   const dismissed = findings.filter(item => verdictOf(item) === "dismissed").length;
   const visible = findings.filter(item => (severity === "all" || item.severity === severity) && (category === "all" || item.category === category) && (showDismissed || verdictOf(item) !== "dismissed") && (!needle || searchable.get(item.id)!.includes(needle)));
-  const openEvidence = (id: string) => { setSeverity("all"); setCategory("all"); setQuery(""); setShowDismissed(true); setOpenId(id); setJumpTo(id); };
   return <>
     {result.persistence?.status === "degraded" ? <p className="notice notice-error">This run is shown live but was not saved in full. {result.persistence.warning}</p> : null}
     <PriorityPatterns intelligence={result.intelligence} titles={titles} unchecked={unchecked} onOpenEvidence={openEvidence} />
@@ -80,7 +82,7 @@ export function FindingsView({ result, runId, running }: { result: ReconResult |
         <select aria-label="Filter by category" value={category} onChange={event => setCategory(event.target.value)}><option value="all">All categories</option>{Array.from(new Set(findings.map(item => item.category))).sort().map(item => <option key={item}>{item}</option>)}</select>
         {dismissed ? <label className="check"><input type="checkbox" checked={showDismissed} onChange={event => setShowDismissed(event.target.checked)} /> Show {count(dismissed, "dismissed finding")}</label> : null}
       </div>
-      {visible.length ? <ul className="findings">{visible.map(item => <FindingCard key={item.id} finding={item} open={openId === item.id} verdict={verdictOf(item)} onToggle={() => setOpenId(openId === item.id ? null : item.id)} onVerdict={verdict => setVerdict(item, verdict)} />)}</ul> : <p className="empty-line">{findings.length ? "No finding matches these filters." : "This run returned no findings. Check source coverage below before treating that as a clean result."}</p>}
+      {visible.length ? <ul className="findings">{visible.map(item => <FindingCard key={item.id} finding={item} reference={findingRef(result, item.id)} onAsk={onAsk} open={openId === item.id} verdict={verdictOf(item)} onToggle={() => setOpenId(openId === item.id ? null : item.id)} onVerdict={verdict => setVerdict(item, verdict)} />)}</ul> : <p className="empty-line">{findings.length ? "No finding matches these filters." : "This run returned no findings. Check source coverage below before treating that as a clean result."}</p>}
     </section>
     {result.summary ? <details className="panel"><summary><h2>Written assessment</h2><span className="muted">Narrative summary with evidence limits</span></summary><MarkdownContent content={result.summary} /></details> : null}
     <SourceReport result={result} />

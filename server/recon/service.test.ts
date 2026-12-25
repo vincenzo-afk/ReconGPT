@@ -5,7 +5,7 @@ import { parseTarget } from "./target";
 describe("ReconGPT provider vault reporting", () => {
   it("never exposes a provider key through status metadata", () => {
     const status = providerStatus();
-    expect(status).toHaveProperty("builtInAnalysis", true);
+    expect(status).toHaveProperty("builtInAnalysis");
     expect(Object.values(status).every(value => typeof value === "boolean")).toBe(true);
     expect(JSON.stringify(status)).not.toMatch(/sk-|api[_-]?key|token/i);
   });

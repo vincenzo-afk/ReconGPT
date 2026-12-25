@@ -3,25 +3,25 @@
 
 @custom-variant dark (&:is(.dark *));
 @theme inline { --font-sans: "Manrope", sans-serif; --font-mono: "DM Mono", monospace; --color-border: var(--border); --color-input: var(--input); --color-ring: var(--ring); --color-background: var(--background); --color-foreground: var(--foreground); --color-primary: var(--primary); --color-primary-foreground: var(--primary-foreground); --color-secondary: var(--secondary); --color-secondary-foreground: var(--secondary-foreground); --color-muted: var(--muted); --color-muted-foreground: var(--muted-foreground); --color-accent: var(--accent); --color-accent-foreground: var(--accent-foreground); --color-destructive: var(--destructive); --color-card: var(--card); --color-card-foreground: var(--card-foreground); --color-popover: var(--popover); --color-popover-foreground: var(--popover-foreground); }
-:root { --background: #0a1216; --foreground: #e6efed; --card: #101b20; --card-foreground: #e6efed; --popover: #17252b; --popover-foreground: #e6efed; --primary: #79edcf; --primary-foreground: #06201a; --secondary: #17252b; --secondary-foreground: #e6efed; --muted: #17252b; --muted-foreground: #8ea3a6; --accent: #22363e; --accent-foreground: #e6efed; --destructive: #ff8b80; --border: #243840; --input: #3b5660; --ring: #79edcf; }
+:root { --background: #000; --foreground: #f2f2f2; --card: #0b0b0b; --card-foreground: #f2f2f2; --popover: #191919; --popover-foreground: #f2f2f2; --primary: #fff; --primary-foreground: #000; --secondary: #191919; --secondary-foreground: #f2f2f2; --muted: #191919; --muted-foreground: #9b9b9b; --accent: #303030; --accent-foreground: #fff; --destructive: #fff; --border: #2c2c2c; --input: #6e6e6e; --ring: #fff; }
 @layer base { * { border-color: var(--border); } button:not(:disabled), select { cursor: pointer; } button:disabled { cursor: not-allowed; opacity: .55; } }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; font-family: "Manrope", sans-serif; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 .analyst-markdown { color: var(--foreground); font-size: .875rem; line-height: 1.65; overflow-wrap: anywhere; }
 .analyst-markdown > :first-child { margin-top: 0; }
 .analyst-markdown > :last-child { margin-bottom: 0; }
-.analyst-markdown h1, .analyst-markdown h2, .analyst-markdown h3 { color: #f5fbff; font-family: "DM Mono", monospace; line-height: 1.25; margin: 1rem 0 .45rem; }
+.analyst-markdown h1, .analyst-markdown h2, .analyst-markdown h3 { color: #fff; font-family: "DM Mono", monospace; line-height: 1.25; margin: 1rem 0 .45rem; }
 .analyst-markdown h1 { font-size: 1.08rem; }
 .analyst-markdown h2 { font-size: .96rem; }
 .analyst-markdown h3 { font-size: .88rem; }
 .analyst-markdown p, .analyst-markdown ul, .analyst-markdown ol, .analyst-markdown blockquote { margin: .5rem 0; }
 .analyst-markdown ul, .analyst-markdown ol { padding-left: 1.2rem; }
 .analyst-markdown li + li { margin-top: .2rem; }
-.analyst-markdown a { color: #78dce8; text-decoration: underline; text-underline-offset: 2px; }
-.analyst-markdown code { background: rgba(124, 224, 199, .11); border: 1px solid rgba(124, 224, 199, .18); border-radius: 4px; color: #b9f5e3; padding: .08rem .27rem; font-family: "DM Mono", monospace; font-size: .82em; }
-.analyst-markdown pre { background: #071016; border: 1px solid rgba(137, 188, 210, .2); border-radius: 6px; overflow-x: auto; padding: .7rem; }
+.analyst-markdown a { color: #fff; text-decoration: underline; text-underline-offset: 2px; }
+.analyst-markdown code { background: #191919; border: 1px solid #3a3a3a; border-radius: 4px; color: #f2f2f2; padding: .08rem .27rem; font-family: "DM Mono", monospace; font-size: .82em; }
+.analyst-markdown pre { background: #000; border: 1px solid #3a3a3a; border-radius: 6px; overflow-x: auto; padding: .7rem; }
 .analyst-markdown pre code { background: transparent; border: 0; padding: 0; }
 .analyst-markdown table { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; margin: .7rem 0; }
-.analyst-markdown th, .analyst-markdown td { border: 1px solid rgba(137, 188, 210, .22); padding: .35rem .5rem; text-align: left; }
+.analyst-markdown th, .analyst-markdown td { border: 1px solid #3a3a3a; padding: .35rem .5rem; text-align: left; }
 .chat-markdown { font-size: .875rem; line-height: 1.5; }

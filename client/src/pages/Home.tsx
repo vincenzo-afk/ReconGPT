@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import History from "lucide-react/dist/esm/icons/history";
 import Loader2 from "lucide-react/dist/esm/icons/loader-2";
+import MessageSquare from "lucide-react/dist/esm/icons/message-square";
 import Network from "lucide-react/dist/esm/icons/network";
 import Play from "lucide-react/dist/esm/icons/play";
 import Search from "lucide-react/dist/esm/icons/search";
@@ -16,19 +17,21 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { ReconGraph, type GraphNode } from "@/components/ReconGraph";
 import { startLogin } from "@/const";
 import { trpc } from "@/lib/trpc";
+import { AnalystView } from "@/recon/AnalystView";
 import { AssetsView } from "@/recon/AssetsView";
 import { CommandMenu } from "@/recon/CommandMenu";
 import { ExportMenu } from "@/recon/ExportMenu";
 import { FindingsView } from "@/recon/FindingsView";
 import { HistoryView } from "@/recon/HistoryView";
 import { LaunchView, type LaunchForm } from "@/recon/LaunchView";
-import { canPivot, parseRoute, routeHash, runState, type ReconResult, type Route, type View } from "@/recon/model";
+import { canPivot, findingByRef, parseRoute, routeHash, runState, type ReconResult, type Route, type View } from "@/recon/model";
 import { SettingsView } from "@/recon/SettingsView";
+import { useAnalyst } from "@/recon/useAnalyst";
 import { useReconRun } from "@/recon/useReconRun";
 import "@/recon/station.css";
 
-const NAV: Array<[View, string, typeof Play]> = [["investigate", "Investigate", Play], ["findings", "Findings", ShieldAlert], ["assets", "Assets", Server], ["graph", "Graph", Network], ["history", "History", History], ["settings", "Settings", Settings]];
-const RUN_VIEWS: View[] = ["findings", "assets", "graph"];
+const NAV: Array<[View, string, typeof Play]> = [["investigate", "Investigate", Play], ["findings", "Findings", ShieldAlert], ["assets", "Assets", Server], ["graph", "Graph", Network], ["analyst", "Analyst", MessageSquare], ["history", "History", History], ["settings", "Settings", Settings]];
+const RUN_VIEWS: View[] = ["findings", "assets", "graph", "analyst"];
 const QUALITY = { direct: 4, corroborated: 3, context: 2, lead: 1 } as const;
 const emptyForm: LaunchForm = { target: "", context: "", preset: "full", depth: null, consent: { targetAuthorization: false, emailOwnershipConfirmed: false, mediaAuthorizationConfirmed: false, communityAdminConfirmed: false } };
 
@@ -45,6 +48,8 @@ export default function Home() {
   const [route, go] = useRoute();
   const [form, setForm] = useState<LaunchForm>(emptyForm);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [cited, setCited] = useState<string | null>(null);
+  const analyst = useAnalyst(user?.id);
   const targetInput = useRef<HTMLInputElement>(null);
   const routeRef = useRef(route); routeRef.current = route;
 
@@ -100,6 +105,9 @@ export default function Home() {
   }, [route.view, result?.entities, result?.findings]);
   const hosts = useMemo(() => menuOpen ? assetInventory(result as SharedResult | null).map(row => row.host) : [], [menuOpen, result]);
 
+  const ask = (question: string) => { void analyst.ask(route.runId, question); };
+  const cite = (ref: string) => { const finding = findingByRef(result, ref); if (!finding) return; setCited(finding.id); go({ view: "findings", runId: route.runId }); };
+
   if (loading) return <div className="boot"><Loader2 className="spin" /> Loading ReconGPT</div>;
   const title = NAV.find(([view]) => view === route.view)![1];
   const onRunView = RUN_VIEWS.includes(route.view);
@@ -110,8 +118,8 @@ export default function Home() {
     <a className="skip-link" href="#content" onClick={event => { event.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
     <aside className="sidebar">
       <div className="brand"><Terminal size={20} /><strong>ReconGPT</strong></div>
-      <nav aria-label="Main">{NAV.map(([view, label, Icon]) => <a key={view} href={routeHash({ view, runId: route.runId })} aria-current={route.view === view ? "page" : undefined}><Icon size={18} /><span>{label}</span>{view === "investigate" && live?.status === "running" ? <Loader2 size={14} className="spin" aria-label="Run in progress" /> : null}</a>)}</nav>
-      <div className="account">{isAuthenticated ? <><strong>{user?.name || "Analyst"}</strong><button type="button" className="link-button" onClick={() => logout()}>Sign out</button></> : <button type="button" className="button" onClick={() => startLogin()}>Sign in</button>}</div>
+      <nav aria-label="Main">{NAV.map(([view, label, Icon]) => <a key={view} title={label} className={`nav-${view}`} href={routeHash({ view, runId: route.runId })} aria-current={route.view === view ? "page" : undefined}><Icon size={18} /><span>{label}</span>{view === "investigate" && live?.status === "running" ? <Loader2 size={14} className="spin" aria-label="Run in progress" /> : null}</a>)}</nav>
+      <div className="account"><a className="icon-button account-settings" href={routeHash({ view: "settings", runId: route.runId })} aria-label="Settings"><Settings size={18} /></a>{isAuthenticated ? <><strong>{user?.name || "Analyst"}</strong><button type="button" className="link-button" onClick={() => logout()}>Sign out</button></> : <button type="button" className="button" onClick={() => startLogin()}>Sign in</button>}</div>
     </aside>
     <main id="content" tabIndex={-1}>
       <header className="topbar">
@@ -119,15 +127,16 @@ export default function Home() {
         <div className="topbar-actions">
           {onRunView && result?.risk ? <span className={`score tag-${result.risk.level}`} title="Evidence score, driven by the worst finding"><strong>{result.risk.score}</strong>/100 {result.risk.level}</span> : null}
           {onRunView ? <ExportMenu result={result} disabled={!complete} /> : null}
-          <button type="button" className="button" onClick={() => setMenuOpen(true)}><Search size={16} /> Search <kbd>Ctrl K</kbd></button>
+          <button type="button" className="button" onClick={() => setMenuOpen(true)}><Search size={16} /> <span>Search</span> <kbd>Ctrl K</kbd></button>
         </div>
       </header>
       <div className="stack">
         {missing ? <section className="panel empty"><h2>{!isAuthenticated ? "Sign in to open this run" : stored.isLoading ? "Opening run" : storedState === "running" ? "This run is still collecting" : storedState === "interrupted" ? "This run was interrupted" : storedState === "completed" ? "This run was not saved in full" : "Run not found"}</h2><p>{storedState === "running" ? "Results open here when it finishes." : storedState === "interrupted" ? "The server stopped before it finished. Run it again from History." : storedState === "completed" ? "Its evidence could not be stored. Run it again from History." : stored.error ? stored.error.message : ""}</p></section> : null}
         {route.view === "investigate" ? <LaunchView form={form} depth={depth} onChange={patch => setForm(previous => ({ ...previous, ...patch }))} onLaunch={launch} enabledModules={enabledModules} live={live} signedIn={isAuthenticated} inputRef={targetInput} onOpenRun={runId => go({ view: "findings", runId })} onOpenFindings={() => go({ view: "findings", runId: live?.runId || null })} /> : null}
-        {route.view === "findings" && !missing ? <FindingsView result={result} runId={route.runId} running={running} /> : null}
+        {route.view === "findings" && !missing ? <FindingsView result={result} runId={route.runId} running={running} focusId={cited} onFocused={() => setCited(null)} onAsk={isAuthenticated && complete && !analyst.busy ? question => { ask(question); go({ view: "analyst", runId: route.runId }); } : undefined} /> : null}
         {route.view === "assets" && !missing ? <AssetsView result={result} onPivot={pivot} /> : null}
         {route.view === "graph" && !missing ? <ReconGraph key={route.runId} nodes={graphNodes} edges={result?.relationships || []} canPivot={canPivot} onPivot={pivot} /> : null}
+        {route.view === "analyst" && !missing ? <AnalystView key={route.runId} result={result} running={running} signedIn={isAuthenticated} messages={analyst.messagesFor(route.runId)} pending={analyst.pendingFor(route.runId)} busy={analyst.busy} onAsk={ask} onClear={() => analyst.clear(route.runId)} onCite={cite} /> : null}
         {route.view === "history" ? <HistoryView signedIn={isAuthenticated} activeRunId={route.runId} onOpen={runId => go({ view: "findings", runId })} onRerun={run => prepare(run.target, run.context || "")} onRemoved={runId => { if (routeRef.current.runId === runId) go({ view: "history", runId: null }, true); }} /> : null}
         {route.view === "settings" ? <SettingsView signedIn={isAuthenticated} /> : null}
       </div>
